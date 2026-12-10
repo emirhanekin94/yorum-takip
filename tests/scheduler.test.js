@@ -165,4 +165,59 @@ for (let i = 0; i < 40; i++) {
   );
 }
 
-console.log('✅ All 47 upgraded scheduler, exclusion, 04:00 cutoff, 20:30 cap, lock, swap & reuse tests passed!');
+// 7) Full 100% exhaustion proof: every eligible email DEFINITELY reviews every non-excluded business,
+//    even after swaps and skipped days!
+{
+  let simData = createDefaultData();
+  // Simulate 20 days on Gebze faruk abi çekici:
+  // Total 35 emails - 1 excluded (gebzecekicitr@gmail.com) = 34 eligible emails total (4 already done, 30 remaining)
+  for (let day = 1; day <= 20; day++) {
+    const dateStr = `2026-12-${String(10 + day).padStart(2, '0')}`;
+    const res = generateDailyPlan(simData, dateStr);
+    let tasks = res.allTasks;
+
+    // On day 1, swap one pending Gebze task AND leave one pending (not done)
+    if (day === 1) {
+      const gebzePending = res.todayTasks.find((t) => t.locationId === 'loc-gebze');
+      const swapRes = swapTaskAccount({ ...simData, tasks }, gebzePending.id);
+      assert.equal(swapRes.swapped, true);
+      tasks = swapRes.allTasks;
+      // Leave day 1 tasks as pending (skipped!)
+    } else {
+      // Mark all tasks for this day as done
+      tasks = tasks.map((t) =>
+        t.date === dateStr ? { ...t, status: 'done' } : t
+      );
+    }
+    simData = { ...simData, tasks };
+  }
+
+  const gebzeDoneEmails = new Set(
+    simData.tasks
+      .filter((t) => t.locationId === 'loc-gebze' && t.status === 'done')
+      .map((t) => t.accountEmail.toLowerCase())
+  );
+  assert.equal(
+    gebzeDoneEmails.size,
+    34,
+    'All 34 eligible emails (35 minus excluded gebzecekicitr@gmail.com) must definitely complete Gebze'
+  );
+  assert.equal(
+    gebzeDoneEmails.has('gebzecekicitr@gmail.com'),
+    false,
+    'Excluded email must never appear in Gebze done list'
+  );
+
+  const bagcilarDoneEmails = new Set(
+    simData.tasks
+      .filter((t) => t.locationId === 'loc-bagcilar' && t.status === 'done')
+      .map((t) => t.accountEmail.toLowerCase())
+  );
+  assert.equal(
+    bagcilarDoneEmails.size,
+    35,
+    'All 35 emails must definitely complete Bağcılar çekici'
+  );
+}
+
+console.log('✅ All 48 scheduler tests (including 100% email coverage after swaps & skips) passed!');

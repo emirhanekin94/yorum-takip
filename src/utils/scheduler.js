@@ -216,6 +216,14 @@ export function generateDailyPlan(data, targetDate = getTodayDateString()) {
     }
   }
 
+  // Track emails that were previously scheduled as pending (not done) on a location so they get prioritized next time
+  const previouslyPendingEmailOnLoc = new Set();
+  for (const t of otherDaysTasks) {
+    if (t.status !== 'done') {
+      previouslyPendingEmailOnLoc.add(`${normalizeEmail(t.accountEmail)}::${t.locationId}`);
+    }
+  }
+
   // Track today's existing usage
   const locationTasksToday = new Map();
   for (const loc of locations) {
@@ -277,12 +285,16 @@ export function generateDailyPlan(data, targetDate = getTodayDateString()) {
       const opPriority = preferredOperatorIds.indexOf(dev.operatorId);
       const sameDevFallback =
         (deviceLocationCountToday.get(`${dev.id}::${loc.id}`) || 0) > 0 ? 1 : 0;
+      const retryPriority = previouslyPendingEmailOnLoc.has(`${emailNorm}::${loc.id}`)
+        ? 0
+        : 1;
 
       candidates.push({
         acc,
         dev,
         opPriority: opPriority === -1 ? 99 : opPriority,
         sameDevFallback,
+        retryPriority,
         opCount: (operatorTimesToday.get(dev.operatorId) || []).length,
         devCount: deviceTotalToday.get(dev.id) || 0,
         rand: Math.random(),
@@ -294,13 +306,17 @@ export function generateDailyPlan(data, targetDate = getTodayDateString()) {
     // Sort priority:
     // 1) Preferred operator (guarantees 1 Sezer + 1 Emirhan per location!)
     // 2) Distinct device over same-device fallback
-    // 3) Fewer total tasks for that device today (even spread across phones)
-    // 4) Fewer total tasks for that operator today
-    // 5) Random tie-breaker
+    // 3) Previously skipped/uncompleted emails on this location come back first
+    // 4) Fewer total tasks for that device today (even spread across phones)
+    // 5) Fewer total tasks for that operator today
+    // 6) Random tie-breaker
     candidates.sort((a, b) => {
       if (a.opPriority !== b.opPriority) return a.opPriority - b.opPriority;
       if (a.sameDevFallback !== b.sameDevFallback) {
         return a.sameDevFallback - b.sameDevFallback;
+      }
+      if (a.retryPriority !== b.retryPriority) {
+        return a.retryPriority - b.retryPriority;
       }
       if (a.devCount !== b.devCount) return a.devCount - b.devCount;
       if (a.opCount !== b.opCount) return a.opCount - b.opCount;
