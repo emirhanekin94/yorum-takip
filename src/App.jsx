@@ -1,11 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Header from './components/Header.jsx';
-import ProgressStats from './components/ProgressStats.jsx';
-import OperatorTabs from './components/OperatorTabs.jsx';
-import TaskList from './components/TaskList.jsx';
+import Navbar from './components/Navbar.jsx';
+import DailyPlanView from './components/DailyPlanView.jsx';
 import LocationHistoryView from './components/LocationHistoryView.jsx';
-import DataModal from './components/DataModal.jsx';
-import QualityChecklistDrawer from './components/QualityChecklistDrawer.jsx';
+import ManageDataView from './components/ManageDataView.jsx';
+import ChecklistView from './components/ChecklistView.jsx';
 import { fetchAppData, saveAppData } from './services/api.js';
 import {
   generateDailyPlan,
@@ -17,15 +15,13 @@ export default function App() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [syncState, setSyncState] = useState('synced'); // synced | saving | error
-  const [activeView, setActiveView] = useState('daily'); // daily | history
+  const [activeTab, setActiveTab] = useState('daily'); // daily | locations | data | guide
   const [selectedDate, setSelectedDate] = useState(getTodayDateString());
   const [selectedOperatorId, setSelectedOperatorId] = useState('all');
-  const [isModalOpen, setIsModalOpen] = useState(false);
   const [isEditingChecklist, setIsEditingChecklist] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [toast, setToast] = useState(null);
 
-  // Dark / Light theme state
   const [theme, setTheme] = useState(() => {
     const saved = localStorage.getItem('saha-theme');
     if (saved === 'dark' || saved === 'light') return saved;
@@ -40,7 +36,7 @@ export default function App() {
   const showToast = useCallback((message, tone = 'info') => {
     setToast({ message, tone });
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToast(null), 3500);
+    toastTimerRef.current = setTimeout(() => setToast(null), 3000);
   }, []);
 
   useEffect(() => {
@@ -53,45 +49,44 @@ export default function App() {
     localStorage.setItem('saha-theme', theme);
   }, [theme]);
 
-  const loadData = useCallback(async (silent = false) => {
-    if (isSavingRef.current) return;
-    try {
-      const fresh = await fetchAppData();
-      setData(fresh);
-      setSyncState('synced');
-    } catch (err) {
-      console.error(err);
-      setSyncState('error');
-      if (!silent) {
-        showToast('Sunucuya bağlanılamadı. Backend çalışıyor mu?', 'error');
+  const loadData = useCallback(
+    async (silent = false) => {
+      if (isSavingRef.current) return;
+      try {
+        const fresh = await fetchAppData();
+        setData(fresh);
+        setSyncState('synced');
+      } catch (err) {
+        console.error(err);
+        setSyncState('error');
+        if (!silent) {
+          showToast('Sunucuya bağlanılamadı.', 'error');
+        }
+      } finally {
+        setLoading(false);
       }
-    } finally {
-      setLoading(false);
-    }
-  }, [showToast]);
+    },
+    [showToast]
+  );
 
-  // Initial load
   useEffect(() => {
     loadData(false);
   }, [loadData]);
 
-  // Automatic background sync every 5s (keeps Emirhan & Sezer in sync)
+  // Background auto-sync every 5s when not editing forms
   useEffect(() => {
+    const canPoll = () =>
+      document.visibilityState === 'visible' &&
+      activeTab !== 'data' &&
+      !isEditingChecklist &&
+      !isSavingRef.current;
+
     const interval = setInterval(() => {
-      if (
-        document.visibilityState === 'visible' &&
-        !isModalOpen &&
-        !isEditingChecklist &&
-        !isSavingRef.current
-      ) {
-        loadData(true);
-      }
+      if (canPoll()) loadData(true);
     }, 5000);
 
     const onFocus = () => {
-      if (!isModalOpen && !isEditingChecklist && !isSavingRef.current) {
-        loadData(true);
-      }
+      if (canPoll()) loadData(true);
     };
     window.addEventListener('focus', onFocus);
 
@@ -99,9 +94,8 @@ export default function App() {
       clearInterval(interval);
       window.removeEventListener('focus', onFocus);
     };
-  }, [loadData, isModalOpen, isEditingChecklist]);
+  }, [loadData, activeTab, isEditingChecklist]);
 
-  // Persist helper
   const persistData = useCallback(
     async (nextData, successMsg) => {
       setData(nextData);
@@ -115,7 +109,7 @@ export default function App() {
       } catch (err) {
         console.error(err);
         setSyncState('error');
-        showToast('Değişiklikler kaydedilemedi!', 'error');
+        showToast('Kaydedilemedi, tekrar deneyin.', 'error');
       } finally {
         isSavingRef.current = false;
       }
@@ -123,7 +117,6 @@ export default function App() {
     [showToast]
   );
 
-  // Generate daily plan handler
   const handleGeneratePlan = useCallback(async () => {
     if (!data) return;
     setIsGenerating(true);
@@ -131,29 +124,25 @@ export default function App() {
       const result = generateDailyPlan(data, selectedDate);
       if (result.generatedCount === 0 && result.preservedDoneCount === 0) {
         showToast(
-          'Uygun yeni görev üretilemedi. Cihaz, hesap veya hedef lokasyon ekleyin.',
+          'Uygun yeni görev üretilemedi. İşletme veya kullanılmamış mail kontrol edin.',
           'warning'
         );
         return;
       }
 
-      const nextData = {
-        ...data,
-        tasks: result.allTasks,
-      };
+      const photoInfo =
+        result.photoCount > 0 ? ` (${result.photoCount} fotoğraflı)` : '';
       const msg =
         result.preservedDoneCount > 0
-          ? `${result.generatedCount} yeni görev planlandı (${result.preservedDoneCount} tamamlanan korundu).`
-          : `${selectedDate} için ${result.generatedCount} görev kurallara uygun planlandı.`;
+          ? `${result.generatedCount} görev oluşturuldu${photoInfo}, ${result.preservedDoneCount} tamamlanan korundu.`
+          : `${result.generatedCount} görev oluşturuldu${photoInfo}.`;
 
-      await persistData(nextData, msg);
-      setActiveView('daily');
+      await persistData({ ...data, tasks: result.allTasks }, msg);
     } finally {
       setIsGenerating(false);
     }
   }, [data, selectedDate, persistData, showToast]);
 
-  // Toggle task done / pending
   const handleSetTaskStatus = useCallback(
     async (taskId, nextStatus) => {
       if (!data) return;
@@ -171,19 +160,17 @@ export default function App() {
     [data, persistData]
   );
 
-  // Save quality checklist
   const handleSaveChecklist = useCallback(
     async (nextItems) => {
       if (!data) return;
       await persistData(
         { ...data, qualityChecklist: nextItems },
-        'Kontrol listesi tasks.json dosyasına kaydedildi.'
+        'Rehber kaydedildi.'
       );
     },
     [data, persistData]
   );
 
-  // Derived data for selected date & operator
   const todayTasks = useMemo(() => {
     if (!data?.tasks) return [];
     return data.tasks
@@ -195,73 +182,39 @@ export default function App() {
       );
   }, [data, selectedDate]);
 
-  const filteredTodayTasks = useMemo(() => {
+  const filteredTasks = useMemo(() => {
     if (selectedOperatorId === 'all') return todayTasks;
     return todayTasks.filter((t) => t.operatorId === selectedOperatorId);
   }, [todayTasks, selectedOperatorId]);
 
-  const stats = useMemo(() => {
-    const totalCount = filteredTodayTasks.length;
-    const doneCount = filteredTodayTasks.filter((t) => t.status === 'done').length;
-    const pendingCount = totalCount - doneCount;
-    const activeDevicesCount =
-      selectedOperatorId === 'all'
-        ? (data?.devices || []).length
-        : (data?.devices || []).filter((d) => d.operatorId === selectedOperatorId).length;
-    const allTimeDoneCount = (data?.tasks || []).filter((t) => t.status === 'done').length;
-    const scopeLabel =
-      selectedOperatorId === 'all'
-        ? 'Tüm Ekip'
-        : data?.operators?.find((o) => o.id === selectedOperatorId)?.name || 'Operatör';
-
-    return {
-      totalCount,
-      doneCount,
-      pendingCount,
-      activeDevicesCount,
-      allTimeDoneCount,
-      scopeLabel,
-    };
-  }, [filteredTodayTasks, selectedOperatorId, data]);
-
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
-        <div className="text-center space-y-3">
-          <div className="w-10 h-10 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-sm font-medium text-slate-600 dark:text-slate-400">
-            Veriler yükleniyor...
-          </p>
-        </div>
+      <div className="min-h-screen flex items-center justify-center bg-[#f5f6f8] dark:bg-[#0d0f12]">
+        <p className="text-sm text-neutral-500">Yükleniyor...</p>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-24">
-      <Header
-        activeView={activeView}
-        onChangeView={setActiveView}
-        selectedDate={selectedDate}
-        onChangeDate={setSelectedDate}
-        onGeneratePlan={handleGeneratePlan}
-        onOpenModal={() => setIsModalOpen(true)}
+    <div className="min-h-screen flex flex-col bg-[#f5f6f8] dark:bg-[#0d0f12] text-neutral-900 dark:text-neutral-100 pb-20 md:pb-10">
+      <Navbar
+        activeTab={activeTab}
+        onChangeTab={setActiveTab}
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         syncState={syncState}
-        isGenerating={isGenerating}
       />
 
-      {/* Toast Notification */}
+      {/* Minimal Toast */}
       {toast && (
-        <div className="fixed top-20 right-4 z-50 max-w-sm animate-fade-in">
+        <div className="fixed top-16 inset-x-4 sm:inset-x-auto sm:right-4 z-50 sm:max-w-sm">
           <div
-            className={`px-4 py-3 rounded-xl shadow-lg border text-sm font-medium ${
+            className={`px-3.5 py-2.5 rounded-lg text-xs sm:text-sm font-medium shadow-md border ${
               toast.tone === 'error'
-                ? 'bg-rose-600 text-white border-rose-500'
+                ? 'bg-red-600 text-white border-red-600'
                 : toast.tone === 'warning'
-                  ? 'bg-amber-500 text-white border-amber-400'
-                  : 'bg-slate-900 dark:bg-slate-800 text-white border-slate-700'
+                  ? 'bg-amber-500 text-white border-amber-500'
+                  : 'bg-neutral-900 text-white border-neutral-800 dark:bg-white dark:text-neutral-900 dark:border-neutral-200'
             }`}
           >
             {toast.message}
@@ -269,69 +222,65 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Content */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-        {data ? (
-          activeView === 'daily' ? (
-            <>
-              <ProgressStats {...stats} />
-              <OperatorTabs
-                operators={data.operators || []}
-                selectedOperatorId={selectedOperatorId}
-                onSelectOperator={setSelectedOperatorId}
-                devices={data.devices || []}
-                todayTasks={todayTasks}
-              />
-              <TaskList
-                tasks={filteredTodayTasks}
-                onSetTaskStatus={handleSetTaskStatus}
-                onGeneratePlan={handleGeneratePlan}
-                selectedDate={selectedDate}
-              />
-            </>
-          ) : (
-            <LocationHistoryView
-              locations={data.locations || []}
-              devices={data.devices || []}
-              operators={data.operators || []}
-              tasks={data.tasks || []}
-              onSetTaskStatus={handleSetTaskStatus}
-            />
-          )
-        ) : (
-          <div className="rounded-2xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 p-6 text-center">
-            <p className="text-sm font-semibold text-rose-700 dark:text-rose-300">
-              API sunucusuna erişilemiyor. Lütfen terminalde <code className="font-mono-time">npm run dev</code> komutunun çalıştığından emin olun.
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-5">
+        {!data ? (
+          <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#15181e] p-6 text-center space-y-3">
+            <p className="text-sm text-neutral-600 dark:text-neutral-400">
+              Veriler yüklenemedi.
             </p>
             <button
               type="button"
               onClick={() => loadData(false)}
-              className="mt-3 px-4 py-2 rounded-xl text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
+              className="h-9 px-4 rounded-lg text-xs font-semibold bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 cursor-pointer"
             >
               Tekrar Dene
             </button>
           </div>
+        ) : (
+          <>
+            {activeTab === 'daily' && (
+              <DailyPlanView
+                operators={data.operators || []}
+                devices={data.devices || []}
+                selectedDate={selectedDate}
+                onChangeDate={setSelectedDate}
+                selectedOperatorId={selectedOperatorId}
+                onSelectOperator={setSelectedOperatorId}
+                todayTasks={todayTasks}
+                filteredTasks={filteredTasks}
+                onGeneratePlan={handleGeneratePlan}
+                onSetTaskStatus={handleSetTaskStatus}
+                isGenerating={isGenerating}
+              />
+            )}
+
+            {activeTab === 'locations' && (
+              <LocationHistoryView
+                locations={data.locations || []}
+                accounts={data.accounts || []}
+                operators={data.operators || []}
+                tasks={data.tasks || []}
+                onSetTaskStatus={handleSetTaskStatus}
+              />
+            )}
+
+            {activeTab === 'data' && (
+              <ManageDataView
+                data={data}
+                onUpdateData={(nextData, msg) => persistData(nextData, msg)}
+              />
+            )}
+
+            {activeTab === 'guide' && (
+              <ChecklistView
+                items={data.qualityChecklist || []}
+                onSaveItems={handleSaveChecklist}
+                onEditingChange={setIsEditingChecklist}
+              />
+            )}
+          </>
         )}
       </main>
-
-      {/* Data Management Modal */}
-      {data && (
-        <DataModal
-          isOpen={isModalOpen}
-          onClose={() => setIsModalOpen(false)}
-          data={data}
-          onUpdateData={(nextData) => persistData(nextData)}
-        />
-      )}
-
-      {/* Fixed Collapsible Bottom Operational Quality Checklist */}
-      {data && (
-        <QualityChecklistDrawer
-          items={data.qualityChecklist || []}
-          onSaveItems={handleSaveChecklist}
-          onEditingChange={setIsEditingChecklist}
-        />
-      )}
     </div>
   );
 }

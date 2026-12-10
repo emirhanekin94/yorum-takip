@@ -4,7 +4,7 @@ import fs from 'fs/promises';
 import fsSync from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createDefaultData } from './defaultData.js';
+import { createDefaultData, DATA_SCHEMA_VERSION } from './defaultData.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -18,7 +18,6 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '5mb' }));
 
-// Simple in-process write queue to avoid concurrent file corruption
 let writeChain = Promise.resolve();
 
 async function ensureDataFile() {
@@ -33,11 +32,18 @@ async function ensureDataFile() {
 async function readData() {
   await ensureDataFile();
   const raw = await fs.readFile(DATA_FILE, 'utf8');
-  return JSON.parse(raw);
+  const parsed = JSON.parse(raw);
+  if (!parsed || (parsed.schemaVersion || 0) < DATA_SCHEMA_VERSION) {
+    const upgraded = createDefaultData();
+    await writeData(upgraded);
+    return upgraded;
+  }
+  return parsed;
 }
 
 async function writeData(payload) {
   const dataToSave = {
+    schemaVersion: payload.schemaVersion || DATA_SCHEMA_VERSION,
     operators: Array.isArray(payload.operators) ? payload.operators : [],
     devices: Array.isArray(payload.devices) ? payload.devices : [],
     accounts: Array.isArray(payload.accounts) ? payload.accounts : [],
@@ -55,7 +61,6 @@ async function writeData(payload) {
       await fs.writeFile(tempFile, jsonStr, 'utf8');
       await fs.rename(tempFile, DATA_FILE);
     } catch {
-      // Fallback for Windows transient rename lock
       await fs.writeFile(DATA_FILE, jsonStr, 'utf8');
       try {
         await fs.unlink(tempFile);
@@ -93,7 +98,6 @@ app.post('/api/data', async (req, res) => {
   }
 });
 
-// Serve production frontend if built
 if (fsSync.existsSync(DIST_DIR)) {
   app.use(express.static(DIST_DIR));
   app.get('*', (req, res, next) => {

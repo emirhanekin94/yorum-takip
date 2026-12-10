@@ -1,4 +1,4 @@
-import { createDefaultData } from '../server/defaultData.js';
+import { createDefaultData, DATA_SCHEMA_VERSION } from '../server/defaultData.js';
 
 const KV_KEY = 'tasks_data';
 
@@ -28,7 +28,7 @@ async function handleApiData(request, env) {
     return jsonResponse(
       {
         error:
-          'Cloudflare KV bağlı değil. Settings > Bindings kısmından KV (veya TASKS_KV) ekleyin.',
+          'Cloudflare KV bağlı değil. Settings > Bindings kısmından TASKS_KV ekleyin.',
       },
       500
     );
@@ -37,7 +37,7 @@ async function handleApiData(request, env) {
   if (request.method === 'GET') {
     try {
       let data = await kv.get(KV_KEY, 'json');
-      if (!data) {
+      if (!data || (data.schemaVersion || 0) < DATA_SCHEMA_VERSION) {
         data = createDefaultData();
         await kv.put(KV_KEY, JSON.stringify(data));
       }
@@ -58,6 +58,7 @@ async function handleApiData(request, env) {
       }
 
       const dataToSave = {
+        schemaVersion: payload.schemaVersion || DATA_SCHEMA_VERSION,
         operators: Array.isArray(payload.operators) ? payload.operators : [],
         devices: Array.isArray(payload.devices) ? payload.devices : [],
         accounts: Array.isArray(payload.accounts) ? payload.accounts : [],

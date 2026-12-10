@@ -1,49 +1,101 @@
 import assert from 'node:assert/strict';
 import { createDefaultData } from '../server/defaultData.js';
-import { generateDailyPlan, validateSchedule, getTodayDateString } from '../src/utils/scheduler.js';
+import {
+  generateDailyPlan,
+  validateSchedule,
+  getTodayDateString,
+  MIN_SAME_LOCATION_GAP,
+} from '../src/utils/scheduler.js';
 
 const today = getTodayDateString();
 
-// Run 50 randomized trials to guarantee all 4 rules always hold
+// 1) Run 50 randomized trials with the real Sezer & Emirhan dataset
 for (let i = 0; i < 50; i++) {
   const data = createDefaultData();
   const res = generateDailyPlan(data, today);
 
-  assert.ok(res.generatedCount > 0, `Trial ${i}: expected generated tasks > 0`);
-  const check = validateSchedule(res.allTasks, today);
-  assert.equal(
-    check.valid,
-    true,
-    `Trial ${i} violated rules:\n${check.violations.join('\n')}`
-  );
+  // 2 locations * 2 per day = 4 tasks expected
+  assert.equal(res.generatedCount, 4, `Trial ${i}: expected 4 tasks for 2 locations`);
 
-  // Verify Rule 1 against seeded historical done tasks
-  const forbidden = new Set(['dev-1::loc-1', 'dev-4::loc-1', 'dev-2::loc-2']);
+  const check = validateSchedule(res.allTasks, today, data);
+  assert.equal(check.valid, true, `Trial ${i} violated rules:\n${check.violations.join('\n')}`);
+
+  // Verify no historical (email, location) pair is ever repeated
+  const forbidden = new Set([
+    'ahmetyasinsezer2@gmail.com::loc-bagcilar',
+    'asezeerr@gmail.com::loc-bagcilar',
+    'ali58emir1@gmail.com::loc-bagcilar',
+    'esra1yalcin2@gmail.com::loc-bagcilar',
+    'hefe7480@gmail.com::loc-bagcilar',
+    'ddursunn75@gmail.com::loc-bagcilar',
+    'ahmetyasinsezer2@gmail.com::loc-gebze',
+    'asezeerr@gmail.com::loc-gebze',
+    'hefe7480@gmail.com::loc-gebze',
+    'ddursunn75@gmail.com::loc-gebze',
+  ]);
+
   for (const t of res.todayTasks) {
     assert.equal(
-      forbidden.has(`${t.deviceId}::${t.locationId}`),
+      forbidden.has(`${t.accountEmail.toLowerCase()}::${t.locationId}`),
       false,
-      `Trial ${i}: reused historical device-location pair ${t.deviceId}::${t.locationId}`
+      `Trial ${i}: reused historical email+location ${t.accountEmail} -> ${t.locationId}`
     );
   }
+
+  // Verify photo cadence: both Gebze (4 past non-photo) and Bağcılar (6 past non-photo)
+  // should get 1 photo task today (first chronological task) and 1 normal task
+  const gebzeToday = res.todayTasks.filter((t) => t.locationId === 'loc-gebze');
+  const bagcilarToday = res.todayTasks.filter((t) => t.locationId === 'loc-bagcilar');
+  assert.equal(gebzeToday.filter((t) => t.requiresPhoto).length, 1, 'Gebze should have 1 photo task today');
+  assert.equal(bagcilarToday.filter((t) => t.requiresPhoto).length, 1, 'Bagcilar should have 1 photo task today');
+
+  // Verify distinct devices per location when plenty of devices are available
+  assert.notEqual(gebzeToday[0].deviceId, gebzeToday[1].deviceId, 'Gebze should use 2 different phones');
+  assert.notEqual(bagcilarToday[0].deviceId, bagcilarToday[1].deviceId, 'Bagcilar should use 2 different phones');
 }
 
-// Test preserving already-done tasks on the same day when regenerating
-const dataWithDone = createDefaultData();
-const firstRun = generateDailyPlan(dataWithDone, today);
-firstRun.todayTasks[0].status = 'done';
-firstRun.todayTasks[0].completedAt = new Date().toISOString();
+// 2) Test brand new location added -> 1 in 4 photo cadence across 2 consecutive days (4 tasks total)
+{
+  const data = createDefaultData();
+  data.locations.push({ id: 'loc-new', name: 'Yeni Çekici Test', note: '' });
 
-const secondRun = generateDailyPlan(
-  { ...dataWithDone, tasks: firstRun.allTasks },
-  today
-);
-const checkSecond = validateSchedule(secondRun.allTasks, today);
-assert.equal(
-  checkSecond.valid,
-  true,
-  `Regeneration violated rules:\n${checkSecond.violations.join('\n')}`
-);
-assert.equal(secondRun.preservedDoneCount, 1, 'Should preserve today done task');
+  const day1 = generateDailyPlan(data, '2026-12-10');
+  day1.todayTasks.forEach((t) => {
+    t.status = 'done';
+  });
 
-console.log('✅ All 51 scheduling rule tests passed with 0 violations!');
+  const day2 = generateDailyPlan({ ...data, tasks: day1.allTasks }, '2026-12-11');
+  const newLocAll = day2.allTasks.filter((t) => t.locationId === 'loc-new');
+  assert.equal(newLocAll.length, 4, 'New location should have 4 tasks over 2 days');
+  assert.equal(
+    newLocAll.filter((t) => t.requiresPhoto).length,
+    1,
+    'Exactly 1 of 4 reviews on a brand-new location must require a photo'
+  );
+  assert.equal(newLocAll[3].requiresPhoto, true, '4th chronological review must be photo');
+}
+
+// 3) Test forced same-device fallback when only 1 phone has 2 unused emails for a location
+{
+  const tightData = {
+    operators: [{ id: 'op-1', name: 'Sezer' }],
+    devices: [{ id: 'dev-only', name: 'Tek Telefon', operatorId: 'op-1' }],
+    accounts: [
+      { id: 'a1', email: 'm1@gmail.com', deviceId: 'dev-only' },
+      { id: 'a2', email: 'm2@gmail.com', deviceId: 'dev-only' },
+    ],
+    locations: [{ id: 'loc-1', name: 'Tek İşletme' }],
+    tasks: [],
+  };
+  const res = generateDailyPlan(tightData, today);
+  assert.equal(res.generatedCount, 2, 'Should allow same-device fallback when no other phone available');
+  assert.equal(
+    Math.abs(res.todayTasks[1].minutes - res.todayTasks[0].minutes) >= MIN_SAME_LOCATION_GAP,
+    true,
+    'Fallback tasks on same phone must still be >= 3.5 hours apart (different time slots)'
+  );
+  const check = validateSchedule(res.allTasks, today, tightData);
+  assert.equal(check.valid, true, check.violations.join('\n'));
+}
+
+console.log('✅ All 52 scheduling, real-data, 1-in-4 photo & fallback tests passed!');

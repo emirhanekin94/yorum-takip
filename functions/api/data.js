@@ -1,4 +1,4 @@
-import { createDefaultData } from '../../server/defaultData.js';
+import { createDefaultData, DATA_SCHEMA_VERSION } from '../../server/defaultData.js';
 
 const KV_KEY = 'tasks_data';
 
@@ -23,20 +23,18 @@ export async function onRequestOptions() {
 
 export async function onRequestGet({ env }) {
   try {
-    if (!env.TASKS_KV) {
+    const kv = env.TASKS_KV || env.KV;
+    if (!kv) {
       return jsonResponse(
-        {
-          error:
-            'Cloudflare KV (TASKS_KV) bağlı değil. Pages > Settings > Bindings kısmından TASKS_KV ekleyin.',
-        },
+        { error: 'Cloudflare KV (TASKS_KV) bağlı değil.' },
         500
       );
     }
 
-    let data = await env.TASKS_KV.get(KV_KEY, 'json');
-    if (!data) {
+    let data = await kv.get(KV_KEY, 'json');
+    if (!data || (data.schemaVersion || 0) < DATA_SCHEMA_VERSION) {
       data = createDefaultData();
-      await env.TASKS_KV.put(KV_KEY, JSON.stringify(data));
+      await kv.put(KV_KEY, JSON.stringify(data));
     }
 
     return jsonResponse(data, 200);
@@ -50,12 +48,10 @@ export async function onRequestGet({ env }) {
 
 export async function onRequestPost({ request, env }) {
   try {
-    if (!env.TASKS_KV) {
+    const kv = env.TASKS_KV || env.KV;
+    if (!kv) {
       return jsonResponse(
-        {
-          error:
-            'Cloudflare KV (TASKS_KV) bağlı değil. Pages > Settings > Bindings kısmından TASKS_KV ekleyin.',
-        },
+        { error: 'Cloudflare KV (TASKS_KV) bağlı değil.' },
         500
       );
     }
@@ -66,6 +62,7 @@ export async function onRequestPost({ request, env }) {
     }
 
     const dataToSave = {
+      schemaVersion: payload.schemaVersion || DATA_SCHEMA_VERSION,
       operators: Array.isArray(payload.operators) ? payload.operators : [],
       devices: Array.isArray(payload.devices) ? payload.devices : [],
       accounts: Array.isArray(payload.accounts) ? payload.accounts : [],
@@ -77,7 +74,7 @@ export async function onRequestPost({ request, env }) {
       updatedAt: new Date().toISOString(),
     };
 
-    await env.TASKS_KV.put(KV_KEY, JSON.stringify(dataToSave));
+    await kv.put(KV_KEY, JSON.stringify(dataToSave));
     return jsonResponse(dataToSave, 200);
   } catch (err) {
     return jsonResponse(
