@@ -20,11 +20,9 @@ export default function App() {
   const [activeTab, setActiveTab] = useState(
     () => sessionStorage.getItem('saha-tab') || 'daily'
   );
-  const [selectedDate, setSelectedDate] = useState(
-    () => sessionStorage.getItem('saha-date') || getTodayDateString()
-  );
+  const [selectedDate, setSelectedDate] = useState(() => getTodayDateString());
   const [selectedOperatorId, setSelectedOperatorId] = useState(
-    () => sessionStorage.getItem('saha-op') || 'all'
+    () => localStorage.getItem('saha-op') || 'all'
   );
 
   const [isEditingChecklist, setIsEditingChecklist] = useState(false);
@@ -41,18 +39,28 @@ export default function App() {
 
   const isSavingRef = useRef(false);
   const toastTimerRef = useRef(null);
+  const lastOperationalDayRef = useRef(getTodayDateString());
 
   useEffect(() => {
     sessionStorage.setItem('saha-tab', activeTab);
   }, [activeTab]);
 
   useEffect(() => {
-    sessionStorage.setItem('saha-date', selectedDate);
-  }, [selectedDate]);
-
-  useEffect(() => {
-    sessionStorage.setItem('saha-op', selectedOperatorId);
+    localStorage.setItem('saha-op', selectedOperatorId);
   }, [selectedOperatorId]);
+
+  // Automatic 04:00 AM operational day rollover if left open overnight
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const currentOpDay = getTodayDateString();
+      if (currentOpDay !== lastOperationalDayRef.current) {
+        const prevDay = lastOperationalDayRef.current;
+        lastOperationalDayRef.current = currentOpDay;
+        setSelectedDate((sel) => (sel === prevDay ? currentOpDay : sel));
+      }
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, []);
 
   const showToast = useCallback((message, tone = 'info') => {
     setToast({ message, tone });
@@ -117,6 +125,39 @@ export default function App() {
     };
   }, [loadData, activeTab, isEditingChecklist]);
 
+  /**
+   * Optimistically applies `transformFn` to local UI immediately (0ms delay),
+   * then fetches latest server data and re-applies `transformFn` before saving
+   * so simultaneous actions by Emirhan and Sezer never overwrite each other.
+   */
+  const mutateAndPersist = useCallback(
+    async (transformFn, successMsg) => {
+      setData((prev) => (prev ? transformFn(prev) : prev));
+      setSyncState('saving');
+      isSavingRef.current = true;
+      try {
+        let base = data;
+        try {
+          base = await fetchAppData();
+        } catch {
+          // fallback to current state if pre-fetch fails
+        }
+        const merged = transformFn(base);
+        const saved = await saveAppData(merged);
+        setData(saved);
+        setSyncState('synced');
+        if (successMsg) showToast(successMsg, 'success');
+      } catch (err) {
+        console.error(err);
+        setSyncState('error');
+        showToast('Kaydedilemedi, tekrar deneyin.', 'error');
+      } finally {
+        isSavingRef.current = false;
+      }
+    },
+    [data, showToast]
+  );
+
   const persistData = useCallback(
     async (nextData, successMsg) => {
       setData(nextData);
@@ -142,8 +183,17 @@ export default function App() {
     if (!data) return;
     setIsGenerating(true);
     try {
-      const result = generateDailyPlan(data, selectedDate);
+      // Pull freshest state first so if the other person just created today's plan, we don't duplicate
+      let latest = data;
+      try {
+        latest = await fetchAppData();
+      } catch {
+        // use local copy
+      }
+
+      const result = generateDailyPlan(latest, selectedDate);
       if (result.alreadyComplete) {
+        setData(latest);
         showToast('Bu günün planı zaten oluşturulmuş ve sabitlenmiştir.', 'info');
         return;
       }
@@ -162,7 +212,7 @@ export default function App() {
           ? `${result.generatedCount} eksik görev eklendi${photoInfo}.`
           : `${result.generatedCount} görev oluşturuldu${photoInfo}.`;
 
-      await persistData({ ...data, tasks: result.allTasks }, msg);
+      await persistData({ ...latest, tasks: result.allTasks }, msg);
     } finally {
       setIsGenerating(false);
     }
@@ -174,29 +224,36 @@ export default function App() {
       const current = (data.tasks || []).find((t) => t.id === taskId);
       if (!current || current.status === nextStatus) return;
 
-      const nextTasks = (data.tasks || []).map((t) => {
-        if (t.id !== taskId) return t;
-        return {
-          ...t,
-          status: nextStatus,
-          completedAt: nextStatus === 'done' ? new Date().toISOString() : null,
-        };
-      });
-      await persistData({ ...data, tasks: nextTasks });
+      const timestamp = nextStatus === 'done' ? new Date().toISOString() : null;
+      await mutateAndPersist((latest) => ({
+        ...latest,
+        tasks: (latest.tasks || []).map((t) =>
+          t.id === taskId ? { ...t, status: nextStatus, completedAt: timestamp } : t
+        ),
+      }));
     },
-    [data, persistData]
+    [data, mutateAndPersist]
   );
 
   const handleSwapTask = useCallback(
     async (taskId) => {
       if (!data) return;
-      const result = swapTaskAccount(data, taskId);
+      let latest = data;
+      try {
+        latest = await fetchAppData();
+      } catch {
+        // use local copy
+      }
+      const result = swapTaskAccount(latest, taskId);
       if (!result.swapped) {
-        showToast(result.reason || 'Değiştirilecek uygun cihaz/mail bulunamadı.', 'warning');
+        showToast(
+          result.reason || 'Değiştirilecek uygun cihaz/mail bulunamadı.',
+          'warning'
+        );
         return;
       }
       await persistData(
-        { ...data, tasks: result.allTasks },
+        { ...latest, tasks: result.allTasks },
         `Değiştirildi: ${result.task.deviceName} (${result.task.accountEmail})`
       );
     },
@@ -206,12 +263,12 @@ export default function App() {
   const handleSaveChecklist = useCallback(
     async (nextItems) => {
       if (!data) return;
-      await persistData(
-        { ...data, qualityChecklist: nextItems },
+      await mutateAndPersist(
+        (latest) => ({ ...latest, qualityChecklist: nextItems }),
         'Rehber kaydedildi.'
       );
     },
-    [data, persistData]
+    [data, mutateAndPersist]
   );
 
   const todayTasks = useMemo(() => {
@@ -248,7 +305,6 @@ export default function App() {
         syncState={syncState}
       />
 
-      {/* Minimal Toast */}
       {toast && (
         <div className="fixed top-16 inset-x-4 sm:inset-x-auto sm:right-4 z-50 sm:max-w-sm pointer-events-none">
           <div

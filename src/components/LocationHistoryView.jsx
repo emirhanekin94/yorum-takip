@@ -35,6 +35,20 @@ export default function LocationHistoryView({
     const map = new Map();
 
     for (const loc of locations) {
+      const eligibleTotal = accounts.filter((acc) => {
+        if (Array.isArray(acc.excludedLocationIds) && acc.excludedLocationIds.includes(loc.id)) {
+          return false;
+        }
+        const email = String(acc.email || '').toLowerCase();
+        if (
+          (email === 'gebzecekicitr@gmail.com' || email === 'gebzecekicitr@gmaiil.com') &&
+          (loc.id === 'loc-gebze' || String(loc.name || '').toLowerCase().includes('gebze faruk abi'))
+        ) {
+          return false;
+        }
+        return true;
+      }).length;
+
       map.set(loc.id, {
         id: loc.id,
         name: loc.name,
@@ -42,6 +56,7 @@ export default function LocationHistoryView({
         doneCount: 0,
         photoDoneCount: 0,
         pendingCount: 0,
+        eligibleTotal,
         usedEmails: new Set(),
       });
     }
@@ -55,6 +70,7 @@ export default function LocationHistoryView({
           doneCount: 0,
           photoDoneCount: 0,
           pendingCount: 0,
+          eligibleTotal: totalAccountsCount,
           usedEmails: new Set(),
         });
       }
@@ -69,7 +85,7 @@ export default function LocationHistoryView({
     }
 
     return Array.from(map.values()).sort((a, b) => b.doneCount - a.doneCount);
-  }, [locations, tasks]);
+  }, [locations, accounts, tasks, totalAccountsCount]);
 
   const filteredTasks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -135,7 +151,7 @@ export default function LocationHistoryView({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         {locationSummaries.map((loc) => {
           const isSelected = selectedLocationId === loc.id;
-          const remainingEmails = Math.max(0, totalAccountsCount - loc.usedEmails.size);
+          const remainingEmails = Math.max(0, loc.eligibleTotal - loc.usedEmails.size);
           return (
             <button
               key={loc.id}
@@ -183,7 +199,7 @@ export default function LocationHistoryView({
               >
                 <span>Fotoğraflı: {loc.photoDoneCount}</span>
                 <span>•</span>
-                <span>Kalan mail: {remainingEmails}/{totalAccountsCount}</span>
+                <span>Kalan mail: {remainingEmails}/{loc.eligibleTotal}</span>
                 {loc.pendingCount > 0 && (
                   <>
                     <span>•</span>
@@ -292,9 +308,15 @@ export default function LocationHistoryView({
                     </span>
                     <button
                       type="button"
-                      onClick={() =>
-                        onSetTaskStatus(t.id, isDone ? 'pending' : 'done')
-                      }
+                      onClick={() => {
+                        if (isDone) {
+                          const ok = window.confirm(
+                            `${t.accountEmail} (${t.locationName}) kaydını "Bekliyor" durumuna geri almak istiyor musunuz?`
+                          );
+                          if (!ok) return;
+                        }
+                        onSetTaskStatus(t.id, isDone ? 'pending' : 'done');
+                      }}
                       className={`h-7 px-2.5 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
                         isDone
                           ? 'bg-emerald-600 text-white'

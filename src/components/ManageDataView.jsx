@@ -338,6 +338,12 @@ export default function ManageDataView({ data, onUpdateData }) {
                                   <span className="text-neutral-800 dark:text-neutral-200 truncate">
                                     {acc.email}
                                   </span>
+                                  {(acc.excludedLocationIds?.length > 0 ||
+                                    acc.email.toLowerCase() === 'gebzecekicitr@gmail.com') && (
+                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 font-medium shrink-0">
+                                      Gebze hariç
+                                    </span>
+                                  )}
                                   {doneCnt > 0 && (
                                     <span className="font-mono-num text-[11px] px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 shrink-0">
                                       {doneCnt} yorum

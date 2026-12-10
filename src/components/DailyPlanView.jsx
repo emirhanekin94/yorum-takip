@@ -53,7 +53,18 @@ export default function DailyPlanView({
 
   const handleCopyEmail = async (taskId, email) => {
     try {
-      await navigator.clipboard.writeText(email);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(email);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = email;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
       setCopiedId(taskId);
       setTimeout(() => setCopiedId((prev) => (prev === taskId ? null : prev)), 1500);
     } catch {
