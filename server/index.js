@@ -4,7 +4,7 @@ import fs from 'fs/promises';
 import fsSync from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createDefaultData, DATA_SCHEMA_VERSION } from './defaultData.js';
+import { createDefaultData, DATA_SCHEMA_VERSION, enrichDataDefaults } from './defaultData.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -37,6 +37,11 @@ async function readData() {
     const upgraded = createDefaultData();
     await writeData(upgraded);
     return upgraded;
+  }
+  const enriched = enrichDataDefaults(parsed);
+  if (enriched !== parsed) {
+    await writeData(enriched);
+    return enriched;
   }
   return parsed;
 }

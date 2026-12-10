@@ -1,4 +1,4 @@
-import { createDefaultData, DATA_SCHEMA_VERSION } from '../server/defaultData.js';
+import { createDefaultData, DATA_SCHEMA_VERSION, enrichDataDefaults } from '../server/defaultData.js';
 
 const KV_KEY = 'tasks_data';
 
@@ -40,6 +40,12 @@ async function handleApiData(request, env) {
       if (!data || (data.schemaVersion || 0) < DATA_SCHEMA_VERSION) {
         data = createDefaultData();
         await kv.put(KV_KEY, JSON.stringify(data));
+      } else {
+        const enriched = enrichDataDefaults(data);
+        if (enriched !== data) {
+          data = enriched;
+          await kv.put(KV_KEY, JSON.stringify(data));
+        }
       }
       return jsonResponse(data, 200);
     } catch (err) {

@@ -9,6 +9,7 @@ import {
   Mail,
   Calendar,
   Lock,
+  ExternalLink,
 } from 'lucide-react';
 
 export default function DailyPlanView({
@@ -50,6 +51,8 @@ export default function DailyPlanView({
     selectedOperatorId === 'all'
       ? devices
       : devices.filter((d) => d.operatorId === selectedOperatorId);
+
+  const locationMap = new Map(locations.map((l) => [l.id, l]));
 
   const handleCopyEmail = async (taskId, email) => {
     try {
@@ -277,9 +280,26 @@ export default function DailyPlanView({
                   </div>
                 </div>
 
-                {/* Business Name */}
-                <div className="text-[15px] font-semibold text-neutral-900 dark:text-white mb-2">
-                  {task.locationName}
+                {/* Business Name + Direct Review Link */}
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <div className="text-[15px] font-semibold text-neutral-900 dark:text-white">
+                    {task.locationName}
+                  </div>
+                  {(() => {
+                    const url = locationMap.get(task.locationId)?.reviewUrl || task.reviewUrl;
+                    if (!url) return null;
+                    return (
+                      <a
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-semibold border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/80 text-neutral-800 dark:text-neutral-100 hover:bg-neutral-100 dark:hover:bg-neutral-700 transition-colors shrink-0"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        Yoruma Git
+                      </a>
+                    );
+                  })()}
                 </div>
 
                 {/* Device + Email (with 1-tap copy) */}

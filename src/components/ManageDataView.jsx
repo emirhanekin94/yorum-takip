@@ -7,6 +7,10 @@ import {
   MapPin,
   ChevronDown,
   ChevronUp,
+  ExternalLink,
+  Pencil,
+  Check,
+  X,
 } from 'lucide-react';
 
 function makeId(prefix) {
@@ -27,6 +31,9 @@ export default function ManageDataView({ data, onUpdateData }) {
 
   const [newLocName, setNewLocName] = useState('');
   const [newLocNote, setNewLocNote] = useState('');
+  const [newLocUrl, setNewLocUrl] = useState('');
+  const [editingLocId, setEditingLocId] = useState(null);
+  const [editingLocUrl, setEditingLocUrl] = useState('');
 
   const operators = data.operators || [];
   const devices = data.devices || [];
@@ -125,6 +132,7 @@ export default function ManageDataView({ data, onUpdateData }) {
       id: makeId('loc'),
       name,
       note: newLocNote.trim(),
+      reviewUrl: newLocUrl.trim(),
     };
     onUpdateData(
       { ...data, locations: [...locations, nextLoc] },
@@ -132,6 +140,16 @@ export default function ManageDataView({ data, onUpdateData }) {
     );
     setNewLocName('');
     setNewLocNote('');
+    setNewLocUrl('');
+  };
+
+  const handleSaveLocUrl = (locId) => {
+    const nextLocations = locations.map((l) =>
+      l.id === locId ? { ...l, reviewUrl: editingLocUrl.trim() } : l
+    );
+    onUpdateData({ ...data, locations: nextLocations }, 'Yorum linki güncellendi.');
+    setEditingLocId(null);
+    setEditingLocUrl('');
   };
 
   const handleDeleteLocation = (loc) => {
@@ -408,28 +426,39 @@ export default function ManageDataView({ data, onUpdateData }) {
             <div className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">
               Yeni İşletme (Lokasyon) Ekle
             </div>
-            <div className="flex flex-col sm:flex-row gap-2.5">
-              <input
-                type="text"
-                value={newLocName}
-                onChange={(e) => setNewLocName(e.target.value)}
-                placeholder="İşletme adı (örn: Tuzla Çekici)"
-                className="w-full sm:flex-1 h-11 px-3.5 rounded-lg text-sm bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white focus:outline-none focus:border-neutral-400 dark:focus:border-neutral-600"
-              />
-              <input
-                type="text"
-                value={newLocNote}
-                onChange={(e) => setNewLocNote(e.target.value)}
-                placeholder="Not (opsiyonel)"
-                className="w-full sm:w-48 h-11 px-3.5 rounded-lg text-sm bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white focus:outline-none focus:border-neutral-400 dark:focus:border-neutral-600"
-              />
-              <button
-                type="submit"
-                className="w-full sm:w-auto h-11 px-5 rounded-lg text-sm font-semibold bg-neutral-900 text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                Ekle
-              </button>
+            <div className="space-y-2.5">
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <input
+                  type="text"
+                  value={newLocName}
+                  onChange={(e) => setNewLocName(e.target.value)}
+                  placeholder="İşletme adı (örn: Tuzla Çekici)"
+                  className="w-full sm:flex-1 h-11 px-3.5 rounded-lg text-sm bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white focus:outline-none focus:border-neutral-400 dark:focus:border-neutral-600"
+                />
+                <input
+                  type="text"
+                  value={newLocNote}
+                  onChange={(e) => setNewLocNote(e.target.value)}
+                  placeholder="Not (opsiyonel)"
+                  className="w-full sm:w-48 h-11 px-3.5 rounded-lg text-sm bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white focus:outline-none focus:border-neutral-400 dark:focus:border-neutral-600"
+                />
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <input
+                  type="url"
+                  value={newLocUrl}
+                  onChange={(e) => setNewLocUrl(e.target.value)}
+                  placeholder="Google Yorum / Harita linki (https://...)"
+                  className="w-full sm:flex-1 h-11 px-3.5 rounded-lg text-sm bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white focus:outline-none focus:border-neutral-400 dark:focus:border-neutral-600"
+                />
+                <button
+                  type="submit"
+                  className="w-full sm:w-auto h-11 px-5 rounded-lg text-sm font-semibold bg-neutral-900 text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  Ekle
+                </button>
+              </div>
             </div>
           </form>
 
@@ -439,31 +468,84 @@ export default function ManageDataView({ data, onUpdateData }) {
                 Henüz işletme eklenmedi.
               </p>
             ) : (
-              locations.map((loc) => (
-                <div
-                  key={loc.id}
-                  className="px-4 py-3.5 flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-neutral-900 dark:text-white truncate">
-                      {loc.name}
+              locations.map((loc) => {
+                const isEditingUrl = editingLocId === loc.id;
+                return (
+                  <div key={loc.id} className="px-4 py-3.5 space-y-2">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-neutral-900 dark:text-white truncate">
+                          {loc.name}
+                        </div>
+                        {loc.note && (
+                          <div className="text-xs text-neutral-500 dark:text-neutral-400 truncate">
+                            {loc.note}
+                          </div>
+                        )}
+                        {!isEditingUrl && loc.reviewUrl && (
+                          <a
+                            href={loc.reviewUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-xs text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white mt-0.5 truncate max-w-full"
+                          >
+                            <ExternalLink className="w-3 h-3 shrink-0" />
+                            <span className="truncate">{loc.reviewUrl}</span>
+                          </a>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingLocId(loc.id);
+                            setEditingLocUrl(loc.reviewUrl || '');
+                          }}
+                          title="Yorum linkini düzenle"
+                          className="p-2 rounded-lg text-neutral-400 hover:text-neutral-800 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteLocation(loc)}
+                          title="İşletmeyi sil"
+                          className="p-2 rounded-lg text-neutral-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
-                    {loc.note && (
-                      <div className="text-xs text-neutral-500 dark:text-neutral-400 truncate">
-                        {loc.note}
+
+                    {isEditingUrl && (
+                      <div className="flex items-center gap-2 pt-1">
+                        <input
+                          type="url"
+                          value={editingLocUrl}
+                          onChange={(e) => setEditingLocUrl(e.target.value)}
+                          placeholder="https://g.page/..."
+                          className="flex-1 min-w-0 h-10 px-3 rounded-lg text-xs sm:text-sm bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleSaveLocUrl(loc.id)}
+                          className="h-10 px-3 rounded-lg text-xs font-semibold bg-emerald-600 text-white inline-flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          Kaydet
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingLocId(null)}
+                          className="h-10 px-2.5 rounded-lg text-xs font-semibold border border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-300 cursor-pointer shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteLocation(loc)}
-                    title="İşletmeyi sil"
-                    className="p-2 rounded-lg text-neutral-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 shrink-0 cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>

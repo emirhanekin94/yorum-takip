@@ -1,5 +1,27 @@
 export const DATA_SCHEMA_VERSION = 2;
 
+export const DEFAULT_LOCATION_URLS = {
+  'loc-gebze': 'https://maps.app.goo.gl/NwfC8ZsgC9AUw3PDA',
+  'loc-bagcilar': 'https://g.page/r/CRDR3VUCHrCYEBI/review',
+};
+
+/**
+ * Non-destructively fills missing default review URLs on existing saved data
+ * without touching any completed tasks or user edits.
+ */
+export function enrichDataDefaults(data) {
+  if (!data || !Array.isArray(data.locations)) return data;
+  let changed = false;
+  const locations = data.locations.map((loc) => {
+    if (!loc.reviewUrl && DEFAULT_LOCATION_URLS[loc.id]) {
+      changed = true;
+      return { ...loc, reviewUrl: DEFAULT_LOCATION_URLS[loc.id] };
+    }
+    return loc;
+  });
+  return changed ? { ...data, locations } : data;
+}
+
 export function createDefaultData() {
   const legacyDate = '2026-12-09';
 
@@ -87,8 +109,18 @@ export function createDefaultData() {
   ];
 
   const locations = [
-    { id: 'loc-gebze', name: 'Gebze faruk abi çekici', note: '' },
-    { id: 'loc-bagcilar', name: 'Bağcılar çekici', note: '' },
+    {
+      id: 'loc-gebze',
+      name: 'Gebze faruk abi çekici',
+      note: '',
+      reviewUrl: 'https://maps.app.goo.gl/NwfC8ZsgC9AUw3PDA',
+    },
+    {
+      id: 'loc-bagcilar',
+      name: 'Bağcılar çekici',
+      note: '',
+      reviewUrl: 'https://g.page/r/CRDR3VUCHrCYEBI/review',
+    },
   ];
 
   const makeLegacyTask = (id, accountId, locationId, time, minutes) => {
