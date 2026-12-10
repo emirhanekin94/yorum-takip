@@ -1,9 +1,12 @@
 export const DAY_START_MIN = 9 * 60 + 30; // 09:30 -> 570
-export const DAY_END_MIN = 21 * 60 + 30; // 21:30 -> 1290
-export const MIN_SAME_LOCATION_GAP = 210; // 3.5 hours = 210 minutes
-export const PREFERRED_SAME_LOCATION_GAP = 225; // 3h 45m preferred
-export const MIN_OPERATOR_GAP = 30; // 30 minutes minimum between same operator's tasks
+export const MORNING_END_MIN = 14 * 60 + 30; // 14:30 -> 870
+export const EVENING_START_MIN = 15 * 60 + 30; // 15:30 -> 930
+export const DAY_END_MIN = 20 * 60 + 30; // 20:30 -> 1230 (en geç 20:30)
+export const MIN_SAME_LOCATION_GAP = 210; // 3.5 saat = 210 dakika
+export const PREFERRED_SAME_LOCATION_GAP = 240; // 4 saat tercih
+export const MIN_OPERATOR_GAP = 30; // Aynı operatör ardışık görev aralığı >= 30 dk
 export const PHOTO_INTERVAL = 4; // Her 4 yorumdan 1'i fotoğraflı
+export const DAY_CUTOFF_HOUR = 4; // Gün gece 04:00'te değişir (00:00'da değil)
 
 export function formatMinutes(totalMinutes) {
   const h = Math.floor(totalMinutes / 60);
@@ -18,11 +21,19 @@ export function parseTimeToMinutes(timeStr) {
   return h * 60 + m;
 }
 
-export function getTodayDateString() {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
+/**
+ * Operational day calculation:
+ * Day resets at 04:00 AM instead of 00:00.
+ * Between 00:00 and 03:59, still counts as the previous calendar day.
+ */
+export function getTodayDateString(referenceDate = new Date()) {
+  const d = new Date(referenceDate);
+  if (d.getHours() < DAY_CUTOFF_HOUR) {
+    d.setDate(d.getDate() - 1);
+  }
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 }
 
@@ -34,7 +45,22 @@ function normalizeEmail(email) {
   return String(email || '').trim().toLowerCase();
 }
 
-function pickValidMinute(locationTimes, operatorTimes, isFirstForLocation) {
+function shuffle(arr) {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+/**
+ * Picks a randomized natural minute within a preferred window ('morning' | 'evening' | 'any'),
+ * strictly within [09:30, 20:30], respecting:
+ * - Same location gap >= 210 min (preferred >= 240 min)
+ * - Same operator gap >= 30 min
+ */
+function pickValidMinute(locationTimes, operatorTimes, windowMode = 'any') {
   const checkGap = (candidate, locGap) => {
     for (const lt of locationTimes) {
       if (Math.abs(candidate - lt) < locGap) return false;
@@ -45,52 +71,48 @@ function pickValidMinute(locationTimes, operatorTimes, isFirstForLocation) {
     return true;
   };
 
-  const naturalPreferred = [];
-  const allPreferred = [];
-  const naturalStrict = [];
-  const allStrict = [];
+  const rangeFor = (mode) => {
+    if (mode === 'morning') return [DAY_START_MIN, MORNING_END_MIN];
+    if (mode === 'evening') return [EVENING_START_MIN, DAY_END_MIN];
+    return [DAY_START_MIN, DAY_END_MIN];
+  };
 
-  for (let m = DAY_START_MIN; m <= DAY_END_MIN; m++) {
-    const isNatural = m % 5 !== 0;
-
-    if (checkGap(m, PREFERRED_SAME_LOCATION_GAP)) {
-      allPreferred.push(m);
-      if (isNatural) naturalPreferred.push(m);
-    } else if (checkGap(m, MIN_SAME_LOCATION_GAP)) {
-      allStrict.push(m);
-      if (isNatural) naturalStrict.push(m);
+  const searchRange = (minM, maxM, locGap) => {
+    const natural = [];
+    const all = [];
+    for (let m = minM; m <= maxM; m++) {
+      if (!checkGap(m, locGap)) continue;
+      all.push(m);
+      if (m % 5 !== 0) natural.push(m);
     }
-  }
+    const pool = natural.length > 0 ? natural : all;
+    if (pool.length === 0) return null;
+    return pool[Math.floor(Math.random() * pool.length)];
+  };
 
-  let pool =
-    naturalPreferred.length > 0
-      ? naturalPreferred
-      : allPreferred.length > 0
-        ? allPreferred
-        : naturalStrict.length > 0
-          ? naturalStrict
-          : allStrict;
+  const [wStart, wEnd] = rangeFor(windowMode);
 
-  if (pool.length === 0) return null;
+  // 1) Try preferred window with 4h gap
+  let picked = searchRange(wStart, wEnd, PREFERRED_SAME_LOCATION_GAP);
+  if (picked !== null) return picked;
 
-  if (isFirstForLocation) {
-    const earlyPool = pool.filter((m) => m <= 15 * 60 + 15);
-    if (earlyPool.length > 0 && Math.random() < 0.75) {
-      pool = earlyPool;
-    }
-  }
+  // 2) Try preferred window with 3.5h gap
+  picked = searchRange(wStart, wEnd, MIN_SAME_LOCATION_GAP);
+  if (picked !== null) return picked;
 
-  return pool[Math.floor(Math.random() * pool.length)];
+  // 3) Fallback to full day [09:30, 20:30] with 4h then 3.5h gap
+  picked = searchRange(DAY_START_MIN, DAY_END_MIN, PREFERRED_SAME_LOCATION_GAP);
+  if (picked !== null) return picked;
+
+  return searchRange(DAY_START_MIN, DAY_END_MIN, MIN_SAME_LOCATION_GAP);
 }
 
 /**
- * Computes for each location how many non-photo completed tasks have occurred
- * since the last photo review, and assigns `requiresPhoto: true` to newly generated
- * pending tasks so that at least 1 in every 4 reviews per location has a photo.
+ * Applies 1-in-4 photo cadence per location chronologically across completed history + today's tasks.
  */
-function applyPhotoCadence(otherDaysTasks, todayDoneTasks, generatedTasks) {
+function applyPhotoCadence(otherDaysTasks, todayExistingTasks, generatedTasks) {
   const generatedIds = new Set(generatedTasks.map((t) => t.id));
-  const combined = [...otherDaysTasks, ...todayDoneTasks, ...generatedTasks];
+  const combined = [...otherDaysTasks, ...todayExistingTasks, ...generatedTasks];
 
   const byLocation = new Map();
   for (const t of combined) {
@@ -102,15 +124,20 @@ function applyPhotoCadence(otherDaysTasks, todayDoneTasks, generatedTasks) {
     list.sort((a, b) => {
       const d = (a.date || '').localeCompare(b.date || '');
       if (d !== 0) return d;
-      return (a.minutes ?? parseTimeToMinutes(a.time)) - (b.minutes ?? parseTimeToMinutes(b.time));
+      return (
+        (a.minutes ?? parseTimeToMinutes(a.time)) -
+        (b.minutes ?? parseTimeToMinutes(b.time))
+      );
     });
 
     let sinceLastPhoto = 0;
     for (const t of list) {
-      // Skip non-done tasks from other days
-      if (!generatedIds.has(t.id) && t.status !== 'done') continue;
+      const isNew = generatedIds.has(t.id);
+      const isTodayExisting = !isNew && todayExistingTasks.includes(t);
+      // Only count completed historical tasks, existing tasks on targetDate, and newly generated tasks
+      if (!isNew && !isTodayExisting && t.status !== 'done') continue;
 
-      if (generatedIds.has(t.id)) {
+      if (isNew) {
         if (sinceLastPhoto >= PHOTO_INTERVAL - 1) {
           t.requiresPhoto = true;
           sinceLastPhoto = 0;
@@ -128,15 +155,22 @@ function applyPhotoCadence(otherDaysTasks, todayDoneTasks, generatedTasks) {
 }
 
 /**
- * Generates a daily schedule for `targetDate` enforcing:
- * 1. Account -> Device -> Operator strict ownership (each email belongs to its assigned phone).
- * 2. Account-Location ALL-TIME max 1 (never reuse an email on a location it already reviewed).
- * 3. Device-Location DAILY max 1 (preferred); ONLY falls back to same device on same location
- *    if no other device has an eligible unused email for that location (still >= 3.5h apart).
- * 4. Location DAILY max 2.
- * 5. Account DAILY max 1.
- * 6. Timing: 09:30 - 21:30 random natural minutes; >= 3.5h gap on same location; >= 30m gap per operator.
- * 7. Photo cadence: 1 in every 4 reviews per location marked `requiresPhoto: true`.
+ * Generates daily tasks for `targetDate`.
+ * IMPORTANT: Existing tasks on `targetDate` (both done AND pending) are LOCKED and preserved.
+ * Clicking "Planı Oluştur" again on the same day NEVER reshuffles existing tasks;
+ * it only fills missing slots (e.g. if the day has no plan yet, or a new location was added).
+ *
+ * Rules:
+ * - Each location gets 2 tasks per day: 1 Morning/Day (09:30–14:30) and 1 Afternoon/Evening (15:30–20:30).
+ * - Whenever possible, the 2 tasks on a location are split between the 2 operators (1 Sezer + 1 Emirhan),
+ *   so N locations -> N tasks for Sezer and N tasks for Emirhan.
+ * - Each email can review a given location AT MOST ONCE EVER (only `status === 'done'` consumes it permanently;
+ *   uncompleted / skipped tasks from past days release their email back to the pool!).
+ * - Same phone on same location daily max 1 (fallback allowed only if no other phone has an unused email,
+ *   still strictly separated by >= 3.5h morning vs evening).
+ * - Same email daily max 1.
+ * - Times strictly 09:30 - 20:30, >= 3.5h between same location's 2 tasks, >= 30m between same operator's tasks.
+ * - 1 in 4 reviews per location marked `requiresPhoto: true`.
  */
 export function generateDailyPlan(data, targetDate = getTodayDateString()) {
   const operators = data.operators || [];
@@ -149,132 +183,113 @@ export function generateDailyPlan(data, targetDate = getTodayDateString()) {
   const deviceMap = new Map(devices.map((d) => [d.id, d]));
 
   const otherDaysTasks = existingTasks.filter((t) => t.date !== targetDate);
-  const todayDoneTasks = existingTasks.filter(
-    (t) => t.date === targetDate && t.status === 'done'
-  );
+  // LOCK all existing tasks for targetDate (both done and pending)
+  const todayExistingTasks = existingTasks.filter((t) => t.date === targetDate);
 
-  // Rule 1: Account-Location ALL-TIME uniqueness (check both accountId & normalized email)
-  const usedAccountIdOnLocation = new Set();
-  const usedEmailOnLocation = new Set();
+  // Rule 1: Permanent Email-Location consumption = ONLY `status === 'done'` across all days,
+  // PLUS any already-scheduled task on `targetDate` (so we don't duplicate on the same day).
+  const blockedAccountOnLoc = new Set();
+  const blockedEmailOnLoc = new Set();
   for (const t of existingTasks) {
-    if (t.status === 'done') {
-      usedAccountIdOnLocation.add(`${t.accountId}::${t.locationId}`);
-      usedEmailOnLocation.add(`${normalizeEmail(t.accountEmail)}::${t.locationId}`);
+    if (t.status === 'done' || t.date === targetDate) {
+      blockedAccountOnLoc.add(`${t.accountId}::${t.locationId}`);
+      blockedEmailOnLoc.add(`${normalizeEmail(t.accountEmail)}::${t.locationId}`);
     }
   }
 
-  // Rule 2: Device-Location DAILY usage
-  const deviceLocationCountToday = new Map();
-  for (const t of todayDoneTasks) {
-    const key = `${t.deviceId}::${t.locationId}`;
-    deviceLocationCountToday.set(key, (deviceLocationCountToday.get(key) || 0) + 1);
-  }
-
-  // Rule 3: Location DAILY usage & times
-  const locationTimesToday = new Map();
+  // Track today's existing usage
+  const locationTasksToday = new Map();
   for (const loc of locations) {
-    locationTimesToday.set(loc.id, []);
+    locationTasksToday.set(loc.id, []);
   }
-  for (const t of todayDoneTasks) {
+  const deviceLocationCountToday = new Map();
+  const usedAccountsToday = new Set();
+  const usedEmailsToday = new Set();
+  const operatorTimesToday = new Map(operators.map((o) => [o.id, []]));
+  const deviceTotalToday = new Map(devices.map((d) => [d.id, 0]));
+
+  for (const t of todayExistingTasks) {
     const mins = typeof t.minutes === 'number' ? t.minutes : parseTimeToMinutes(t.time);
-    if (!locationTimesToday.has(t.locationId)) {
-      locationTimesToday.set(t.locationId, []);
+    if (!locationTasksToday.has(t.locationId)) {
+      locationTasksToday.set(t.locationId, []);
     }
-    locationTimesToday.get(t.locationId).push(mins);
-  }
+    locationTasksToday.get(t.locationId).push(t);
 
-  // Rule 4: Account DAILY usage
-  const usedAccountsToday = new Set(todayDoneTasks.map((t) => t.accountId));
-  const usedEmailsToday = new Set(todayDoneTasks.map((t) => normalizeEmail(t.accountEmail)));
+    const dlKey = `${t.deviceId}::${t.locationId}`;
+    deviceLocationCountToday.set(dlKey, (deviceLocationCountToday.get(dlKey) || 0) + 1);
 
-  // Rule 5: Operator DAILY times
-  const operatorTimesToday = new Map();
-  for (const op of operators) {
-    operatorTimesToday.set(op.id, []);
-  }
-  for (const t of todayDoneTasks) {
-    const mins = typeof t.minutes === 'number' ? t.minutes : parseTimeToMinutes(t.time);
+    usedAccountsToday.add(t.accountId);
+    usedEmailsToday.add(normalizeEmail(t.accountEmail));
+
     if (!operatorTimesToday.has(t.operatorId)) {
       operatorTimesToday.set(t.operatorId, []);
     }
     operatorTimesToday.get(t.operatorId).push(mins);
-  }
-
-  // Track device total tasks today for even spread
-  const deviceTotalToday = new Map();
-  for (const d of devices) {
-    deviceTotalToday.set(d.id, 0);
-  }
-  for (const t of todayDoneTasks) {
     deviceTotalToday.set(t.deviceId, (deviceTotalToday.get(t.deviceId) || 0) + 1);
   }
 
-  // Eligible accounts = accounts bound to a valid device & operator
   const validAccounts = accounts.filter((acc) => {
     const dev = deviceMap.get(acc.deviceId);
     return dev && operatorMap.has(dev.operatorId);
   });
 
   const generatedTasks = [];
-  const maxPossibleSlots = locations.length * 2;
 
-  for (let step = 0; step < maxPossibleSlots; step++) {
+  const tryPlaceForLocation = (loc, preferredOperatorIds, windowMode) => {
+    const locList = locationTasksToday.get(loc.id) || [];
+    if (locList.length >= 2) return false;
+    const locTimes = locList.map((t) =>
+      typeof t.minutes === 'number' ? t.minutes : parseTimeToMinutes(t.time)
+    );
+
     const candidates = [];
-
-    for (const loc of locations) {
-      const locTimes = locationTimesToday.get(loc.id) || [];
-      if (locTimes.length >= 2) continue; // Rule 3: max 2 per location per day
-
-      for (const acc of validAccounts) {
-        const emailNorm = normalizeEmail(acc.email);
-        if (usedAccountsToday.has(acc.id) || usedEmailsToday.has(emailNorm)) continue; // Rule 4
-        if (
-          usedAccountIdOnLocation.has(`${acc.id}::${loc.id}`) ||
-          usedEmailOnLocation.has(`${emailNorm}::${loc.id}`)
-        ) {
-          continue; // Rule 1: email never repeats on same location
-        }
-
-        const dev = deviceMap.get(acc.deviceId);
-        const sameDevLocCount = deviceLocationCountToday.get(`${dev.id}::${loc.id}`) || 0;
-
-        candidates.push({
-          loc,
-          acc,
-          dev,
-          locCount: locTimes.length,
-          isSameDeviceFallback: sameDevLocCount > 0 ? 1 : 0,
-          opCount: (operatorTimesToday.get(dev.operatorId) || []).length,
-          devCount: deviceTotalToday.get(dev.id) || 0,
-          rand: Math.random(),
-        });
+    for (const acc of validAccounts) {
+      const emailNorm = normalizeEmail(acc.email);
+      if (usedAccountsToday.has(acc.id) || usedEmailsToday.has(emailNorm)) continue;
+      if (
+        blockedAccountOnLoc.has(`${acc.id}::${loc.id}`) ||
+        blockedEmailOnLoc.has(`${emailNorm}::${loc.id}`)
+      ) {
+        continue;
       }
+
+      const dev = deviceMap.get(acc.deviceId);
+      const opPriority = preferredOperatorIds.indexOf(dev.operatorId);
+      const sameDevFallback =
+        (deviceLocationCountToday.get(`${dev.id}::${loc.id}`) || 0) > 0 ? 1 : 0;
+
+      candidates.push({
+        acc,
+        dev,
+        opPriority: opPriority === -1 ? 99 : opPriority,
+        sameDevFallback,
+        opCount: (operatorTimesToday.get(dev.operatorId) || []).length,
+        devCount: deviceTotalToday.get(dev.id) || 0,
+        rand: Math.random(),
+      });
     }
 
-    if (candidates.length === 0) break;
+    if (candidates.length === 0) return false;
 
-    // Priority order:
-    // 1) Locations with 0 tasks today before 1 task today (cover all locations first)
-    // 2) Different phone on same location before same-phone fallback (strictly prefer distinct devices!)
-    // 3) Operator with fewer tasks today (fair Sezer / Emirhan split)
-    // 4) Device with fewer tasks today (spread across phones)
+    // Sort priority:
+    // 1) Preferred operator (guarantees 1 Sezer + 1 Emirhan per location!)
+    // 2) Distinct device over same-device fallback
+    // 3) Fewer total tasks for that device today (even spread across phones)
+    // 4) Fewer total tasks for that operator today
     // 5) Random tie-breaker
     candidates.sort((a, b) => {
-      if (a.locCount !== b.locCount) return a.locCount - b.locCount;
-      if (a.isSameDeviceFallback !== b.isSameDeviceFallback) {
-        return a.isSameDeviceFallback - b.isSameDeviceFallback;
+      if (a.opPriority !== b.opPriority) return a.opPriority - b.opPriority;
+      if (a.sameDevFallback !== b.sameDevFallback) {
+        return a.sameDevFallback - b.sameDevFallback;
       }
-      if (a.opCount !== b.opCount) return a.opCount - b.opCount;
       if (a.devCount !== b.devCount) return a.devCount - b.devCount;
+      if (a.opCount !== b.opCount) return a.opCount - b.opCount;
       return a.rand - b.rand;
     });
 
-    let placed = false;
     for (const cand of candidates) {
-      const locTimes = locationTimesToday.get(cand.loc.id) || [];
       const opTimes = operatorTimesToday.get(cand.dev.operatorId) || [];
-
-      const pickedMinute = pickValidMinute(locTimes, opTimes, locTimes.length === 0);
+      const pickedMinute = pickValidMinute(locTimes, opTimes, windowMode);
       if (pickedMinute === null) continue;
 
       const op = operatorMap.get(cand.dev.operatorId);
@@ -289,52 +304,191 @@ export function generateDailyPlan(data, targetDate = getTodayDateString()) {
         deviceName: cand.dev.name,
         accountId: cand.acc.id,
         accountEmail: cand.acc.email,
-        locationId: cand.loc.id,
-        locationName: cand.loc.name,
+        locationId: loc.id,
+        locationName: loc.name,
         status: 'pending',
         requiresPhoto: false,
-        sameDeviceFallback: cand.isSameDeviceFallback === 1,
+        sameDeviceFallback: cand.sameDevFallback === 1,
         completedAt: null,
       };
 
       generatedTasks.push(task);
+      locList.push(task);
+      locationTasksToday.set(loc.id, locList);
 
       const emailNorm = normalizeEmail(cand.acc.email);
-      usedAccountIdOnLocation.add(`${cand.acc.id}::${cand.loc.id}`);
-      usedEmailOnLocation.add(`${emailNorm}::${cand.loc.id}`);
+      blockedAccountOnLoc.add(`${cand.acc.id}::${loc.id}`);
+      blockedEmailOnLoc.add(`${emailNorm}::${loc.id}`);
       usedAccountsToday.add(cand.acc.id);
       usedEmailsToday.add(emailNorm);
 
-      const devLocKey = `${cand.dev.id}::${cand.loc.id}`;
-      deviceLocationCountToday.set(
-        devLocKey,
-        (deviceLocationCountToday.get(devLocKey) || 0) + 1
-      );
+      const dlKey = `${cand.dev.id}::${loc.id}`;
+      deviceLocationCountToday.set(dlKey, (deviceLocationCountToday.get(dlKey) || 0) + 1);
 
-      locTimes.push(pickedMinute);
       opTimes.push(pickedMinute);
+      operatorTimesToday.set(cand.dev.operatorId, opTimes);
       deviceTotalToday.set(cand.dev.id, (deviceTotalToday.get(cand.dev.id) || 0) + 1);
-      placed = true;
-      break;
+      return true;
     }
 
-    if (!placed) break;
+    return false;
+  };
+
+  // For each location, ensure 2 slots:
+  // Slot 1: Morning/Day (09:30 - 14:30) with Operator A
+  // Slot 2: Afternoon/Evening (15:30 - 20:30) with Operator B (the OTHER operator!)
+  const opIds = operators.map((o) => o.id);
+  const shuffledLocations = shuffle(locations);
+
+  for (const loc of shuffledLocations) {
+    const existingForLoc = locationTasksToday.get(loc.id) || [];
+    if (existingForLoc.length >= 2) continue;
+
+    if (existingForLoc.length === 0) {
+      // Alternate who gets morning vs evening across locations randomly
+      const pairOrder = shuffle(opIds);
+      const firstOp = pairOrder[0];
+      const secondOp = pairOrder[1] || pairOrder[0];
+
+      // Morning/Day slot -> firstOp preferred
+      tryPlaceForLocation(loc, [firstOp, secondOp], 'morning');
+
+      // Afternoon/Evening slot -> OTHER operator preferred
+      const nowForLoc = locationTasksToday.get(loc.id) || [];
+      const usedFirstOp = nowForLoc[0]?.operatorId;
+      const otherOps = opIds.filter((id) => id !== usedFirstOp);
+      tryPlaceForLocation(
+        loc,
+        usedFirstOp ? [...otherOps, usedFirstOp] : [secondOp, firstOp],
+        'evening'
+      );
+    } else if (existingForLoc.length === 1) {
+      const existingTask = existingForLoc[0];
+      const existingMin =
+        typeof existingTask.minutes === 'number'
+          ? existingTask.minutes
+          : parseTimeToMinutes(existingTask.time);
+      const otherOps = opIds.filter((id) => id !== existingTask.operatorId);
+      const targetWindow = existingMin <= MORNING_END_MIN ? 'evening' : 'morning';
+      tryPlaceForLocation(loc, [...otherOps, existingTask.operatorId], targetWindow);
+    }
   }
 
-  // Apply 1-in-4 photo cadence chronologically across all locations
-  applyPhotoCadence(otherDaysTasks, todayDoneTasks, generatedTasks);
+  // Apply 1-in-4 photo cadence chronologically
+  applyPhotoCadence(otherDaysTasks, todayExistingTasks, generatedTasks);
 
-  const todayAllTasks = [...todayDoneTasks, ...generatedTasks].sort(
-    (a, b) => (a.minutes ?? parseTimeToMinutes(a.time)) - (b.minutes ?? parseTimeToMinutes(b.time))
+  const todayAllTasks = [...todayExistingTasks, ...generatedTasks].sort(
+    (a, b) =>
+      (a.minutes ?? parseTimeToMinutes(a.time)) -
+      (b.minutes ?? parseTimeToMinutes(b.time))
   );
 
   const allTasks = [...otherDaysTasks, ...todayAllTasks];
 
   return {
     generatedCount: generatedTasks.length,
-    preservedDoneCount: todayDoneTasks.length,
+    existingCount: todayExistingTasks.length,
+    alreadyComplete: generatedTasks.length === 0 && todayExistingTasks.length > 0,
     photoCount: generatedTasks.filter((t) => t.requiresPhoto).length,
     todayTasks: todayAllTasks,
+    allTasks,
+  };
+}
+
+/**
+ * Swaps a pending task to a different device + unused email belonging to the SAME operator.
+ * The old email is released and can be assigned to this location in the future since it wasn't done.
+ * Returns { swapped: boolean, reason?: string, task?: object, allTasks?: array }.
+ */
+export function swapTaskAccount(data, taskId) {
+  const devices = data.devices || [];
+  const accounts = data.accounts || [];
+  const existingTasks = data.tasks || [];
+
+  const target = existingTasks.find((t) => t.id === taskId);
+  if (!target) {
+    return { swapped: false, reason: 'Görev bulunamadı.' };
+  }
+  if (target.status === 'done') {
+    return { swapped: false, reason: 'Tamamlanmış görev değiştirilemez.' };
+  }
+
+  const deviceMap = new Map(devices.map((d) => [d.id, d]));
+
+  // Emails that already completed a review for this location (Rule 1)
+  const doneEmailsOnLoc = new Set();
+  for (const t of existingTasks) {
+    if (t.status === 'done' && t.locationId === target.locationId) {
+      doneEmailsOnLoc.add(normalizeEmail(t.accountEmail));
+    }
+  }
+
+  // Emails already assigned to OTHER tasks on the same day (Rule 4)
+  const otherEmailsToday = new Set();
+  const otherDevicesOnLocToday = new Set();
+  for (const t of existingTasks) {
+    if (t.id === target.id) continue;
+    if (t.date === target.date) {
+      otherEmailsToday.add(normalizeEmail(t.accountEmail));
+      if (t.locationId === target.locationId) {
+        otherDevicesOnLocToday.add(t.deviceId);
+      }
+    }
+  }
+
+  const currentEmailNorm = normalizeEmail(target.accountEmail);
+  const candidates = [];
+
+  for (const acc of accounts) {
+    const dev = deviceMap.get(acc.deviceId);
+    if (!dev || dev.operatorId !== target.operatorId) continue;
+
+    const emailNorm = normalizeEmail(acc.email);
+    if (emailNorm === currentEmailNorm) continue; // must be a different account
+    if (doneEmailsOnLoc.has(emailNorm)) continue; // never reviewed this business before
+    if (otherEmailsToday.has(emailNorm)) continue; // not used in another task today
+
+    candidates.push({
+      acc,
+      dev,
+      isSameDeviceAsCurrent: dev.id === target.deviceId ? 1 : 0,
+      isSameDeviceOnLocToday: otherDevicesOnLocToday.has(dev.id) ? 1 : 0,
+      rand: Math.random(),
+    });
+  }
+
+  if (candidates.length === 0) {
+    return {
+      swapped: false,
+      reason: 'Bu kişi için bu işletmeye uygun başka boş telefon/mail kalmadı.',
+    };
+  }
+
+  // Strongly prefer a DIFFERENT phone than the unreachable current phone!
+  candidates.sort((a, b) => {
+    if (a.isSameDeviceAsCurrent !== b.isSameDeviceAsCurrent) {
+      return a.isSameDeviceAsCurrent - b.isSameDeviceAsCurrent;
+    }
+    if (a.isSameDeviceOnLocToday !== b.isSameDeviceOnLocToday) {
+      return a.isSameDeviceOnLocToday - b.isSameDeviceOnLocToday;
+    }
+    return a.rand - b.rand;
+  });
+
+  const chosen = candidates[0];
+  const updatedTask = {
+    ...target,
+    deviceId: chosen.dev.id,
+    deviceName: chosen.dev.name,
+    accountId: chosen.acc.id,
+    accountEmail: chosen.acc.email,
+    sameDeviceFallback: chosen.isSameDeviceOnLocToday === 1,
+  };
+
+  const allTasks = existingTasks.map((t) => (t.id === taskId ? updatedTask : t));
+  return {
+    swapped: true,
+    task: updatedTask,
     allTasks,
   };
 }
@@ -346,7 +500,6 @@ export function validateSchedule(allTasks, targetDate, data = null) {
   const violations = [];
   const todayTasks = allTasks.filter((t) => t.date === targetDate);
 
-  // Account -> Device ownership check if data provided
   if (data) {
     const accMap = new Map((data.accounts || []).map((a) => [a.id, a]));
     const devMap = new Map((data.devices || []).map((d) => [d.id, d]));
@@ -362,7 +515,7 @@ export function validateSchedule(allTasks, targetDate, data = null) {
     }
   }
 
-  // Rule 1: Account-Location ALL-TIME uniqueness
+  // Rule 1: Email-Location ALL-TIME uniqueness against DONE tasks
   const pastDoneEmailsOnLoc = new Set();
   for (const t of allTasks) {
     if (t.date !== targetDate && t.status === 'done') {
@@ -376,7 +529,7 @@ export function validateSchedule(allTasks, targetDate, data = null) {
       violations.push(`Kural 1 ihlali (geçmişte yapılmış mail): ${t.accountEmail} -> ${t.locationName}`);
     }
     if (todayEmailLoc.has(key)) {
-      violations.push(`Kural 1 ihlali (aynı gün mail-lokasyon): ${t.accountEmail} -> ${t.locationName}`);
+      violations.push(`Kural 1 ihlali (aynı gün tekrar): ${t.accountEmail} -> ${t.locationName}`);
     }
     todayEmailLoc.add(key);
   }
@@ -412,12 +565,12 @@ export function validateSchedule(allTasks, targetDate, data = null) {
     seenAccounts.add(key);
   }
 
-  // Rule 5: Time bounds & Operator consecutive gap >= 30m
+  // Rule 5: Time bounds [09:30, 20:30] & Operator consecutive gap >= 30m
   const byOperator = new Map();
   for (const t of todayTasks) {
     const m = t.minutes ?? parseTimeToMinutes(t.time);
     if (m < DAY_START_MIN || m > DAY_END_MIN) {
-      violations.push(`Kural 5 ihlali (saat dışı): ${t.time}`);
+      violations.push(`Kural 5 ihlali (09:30-20:30 dışı): ${t.time}`);
     }
     if (!byOperator.has(t.operatorId)) byOperator.set(t.operatorId, []);
     byOperator.get(t.operatorId).push(m);

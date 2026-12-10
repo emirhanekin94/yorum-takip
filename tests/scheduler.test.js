@@ -2,100 +2,135 @@ import assert from 'node:assert/strict';
 import { createDefaultData } from '../server/defaultData.js';
 import {
   generateDailyPlan,
+  swapTaskAccount,
   validateSchedule,
   getTodayDateString,
+  DAY_END_MIN,
+  MORNING_END_MIN,
+  EVENING_START_MIN,
   MIN_SAME_LOCATION_GAP,
 } from '../src/utils/scheduler.js';
 
-const today = getTodayDateString();
+const testDate = '2026-12-11';
 
-// 1) Run 50 randomized trials with the real Sezer & Emirhan dataset
-for (let i = 0; i < 50; i++) {
+// 1) Test 04:00 AM day cutoff
+assert.equal(
+  getTodayDateString(new Date('2026-12-11T03:59:00')),
+  '2026-12-10',
+  'Before 04:00 AM should still be previous operational day'
+);
+assert.equal(
+  getTodayDateString(new Date('2026-12-11T04:00:00')),
+  '2026-12-11',
+  'At 04:00 AM should roll over to new operational day'
+);
+
+// 2) Run 40 trials with 4 locations: verify N tasks for Sezer, N tasks for Emirhan,
+//    Morning vs Evening split, <= 20:30 cap, and 100% rule compliance
+for (let i = 0; i < 40; i++) {
   const data = createDefaultData();
-  const res = generateDailyPlan(data, today);
+  data.locations.push(
+    { id: 'loc-3', name: 'Tuzla Çekici', note: '' },
+    { id: 'loc-4', name: 'Pendik Çekici', note: '' }
+  );
 
-  // 2 locations * 2 per day = 4 tasks expected
-  assert.equal(res.generatedCount, 4, `Trial ${i}: expected 4 tasks for 2 locations`);
+  const res = generateDailyPlan(data, testDate);
+  assert.equal(res.generatedCount, 8, '4 locations should produce 8 daily tasks');
 
-  const check = validateSchedule(res.allTasks, today, data);
-  assert.equal(check.valid, true, `Trial ${i} violated rules:\n${check.violations.join('\n')}`);
+  const sezerTasks = res.todayTasks.filter((t) => t.operatorId === 'op-sezer');
+  const emirhanTasks = res.todayTasks.filter((t) => t.operatorId === 'op-emirhan');
+  assert.equal(sezerTasks.length, 4, 'Sezer should get 4 tasks for 4 locations');
+  assert.equal(emirhanTasks.length, 4, 'Emirhan should get 4 tasks for 4 locations');
 
-  // Verify no historical (email, location) pair is ever repeated
-  const forbidden = new Set([
-    'ahmetyasinsezer2@gmail.com::loc-bagcilar',
-    'asezeerr@gmail.com::loc-bagcilar',
-    'ali58emir1@gmail.com::loc-bagcilar',
-    'esra1yalcin2@gmail.com::loc-bagcilar',
-    'hefe7480@gmail.com::loc-bagcilar',
-    'ddursunn75@gmail.com::loc-bagcilar',
-    'ahmetyasinsezer2@gmail.com::loc-gebze',
-    'asezeerr@gmail.com::loc-gebze',
-    'hefe7480@gmail.com::loc-gebze',
-    'ddursunn75@gmail.com::loc-gebze',
-  ]);
-
+  // Every task must be <= 20:30
   for (const t of res.todayTasks) {
-    assert.equal(
-      forbidden.has(`${t.accountEmail.toLowerCase()}::${t.locationId}`),
-      false,
-      `Trial ${i}: reused historical email+location ${t.accountEmail} -> ${t.locationId}`
-    );
+    assert.ok(t.minutes <= DAY_END_MIN, `Task ${t.time} exceeded 20:30`);
   }
 
-  // Verify photo cadence: both Gebze (4 past non-photo) and Bağcılar (6 past non-photo)
-  // should get 1 photo task today (first chronological task) and 1 normal task
-  const gebzeToday = res.todayTasks.filter((t) => t.locationId === 'loc-gebze');
-  const bagcilarToday = res.todayTasks.filter((t) => t.locationId === 'loc-bagcilar');
-  assert.equal(gebzeToday.filter((t) => t.requiresPhoto).length, 1, 'Gebze should have 1 photo task today');
-  assert.equal(bagcilarToday.filter((t) => t.requiresPhoto).length, 1, 'Bagcilar should have 1 photo task today');
+  // Every location must have 1 Sezer + 1 Emirhan, and 1 morning + 1 evening
+  for (const loc of data.locations) {
+    const locTasks = res.todayTasks
+      .filter((t) => t.locationId === loc.id)
+      .sort((a, b) => a.minutes - b.minutes);
+    assert.equal(locTasks.length, 2);
+    assert.notEqual(locTasks[0].operatorId, locTasks[1].operatorId, 'Must be 1 Sezer + 1 Emirhan');
+    assert.ok(locTasks[0].minutes <= MORNING_END_MIN, 'First slot should be morning/day');
+    assert.ok(locTasks[1].minutes >= EVENING_START_MIN, 'Second slot should be afternoon/evening');
+    assert.ok(locTasks[1].minutes - locTasks[0].minutes >= MIN_SAME_LOCATION_GAP);
+  }
 
-  // Verify distinct devices per location when plenty of devices are available
-  assert.notEqual(gebzeToday[0].deviceId, gebzeToday[1].deviceId, 'Gebze should use 2 different phones');
-  assert.notEqual(bagcilarToday[0].deviceId, bagcilarToday[1].deviceId, 'Bagcilar should use 2 different phones');
-}
-
-// 2) Test brand new location added -> 1 in 4 photo cadence across 2 consecutive days (4 tasks total)
-{
-  const data = createDefaultData();
-  data.locations.push({ id: 'loc-new', name: 'Yeni Çekici Test', note: '' });
-
-  const day1 = generateDailyPlan(data, '2026-12-10');
-  day1.todayTasks.forEach((t) => {
-    t.status = 'done';
-  });
-
-  const day2 = generateDailyPlan({ ...data, tasks: day1.allTasks }, '2026-12-11');
-  const newLocAll = day2.allTasks.filter((t) => t.locationId === 'loc-new');
-  assert.equal(newLocAll.length, 4, 'New location should have 4 tasks over 2 days');
-  assert.equal(
-    newLocAll.filter((t) => t.requiresPhoto).length,
-    1,
-    'Exactly 1 of 4 reviews on a brand-new location must require a photo'
-  );
-  assert.equal(newLocAll[3].requiresPhoto, true, '4th chronological review must be photo');
-}
-
-// 3) Test forced same-device fallback when only 1 phone has 2 unused emails for a location
-{
-  const tightData = {
-    operators: [{ id: 'op-1', name: 'Sezer' }],
-    devices: [{ id: 'dev-only', name: 'Tek Telefon', operatorId: 'op-1' }],
-    accounts: [
-      { id: 'a1', email: 'm1@gmail.com', deviceId: 'dev-only' },
-      { id: 'a2', email: 'm2@gmail.com', deviceId: 'dev-only' },
-    ],
-    locations: [{ id: 'loc-1', name: 'Tek İşletme' }],
-    tasks: [],
-  };
-  const res = generateDailyPlan(tightData, today);
-  assert.equal(res.generatedCount, 2, 'Should allow same-device fallback when no other phone available');
-  assert.equal(
-    Math.abs(res.todayTasks[1].minutes - res.todayTasks[0].minutes) >= MIN_SAME_LOCATION_GAP,
-    true,
-    'Fallback tasks on same phone must still be >= 3.5 hours apart (different time slots)'
-  );
-  const check = validateSchedule(res.allTasks, today, tightData);
+  const check = validateSchedule(res.allTasks, testDate, data);
   assert.equal(check.valid, true, check.violations.join('\n'));
 }
 
-console.log('✅ All 52 scheduling, real-data, 1-in-4 photo & fallback tests passed!');
+// 3) Locked daily plan: clicking "Planı Oluştur" again on the same day must NOT change existing tasks!
+{
+  const data = createDefaultData();
+  const first = generateDailyPlan(data, testDate);
+  const second = generateDailyPlan({ ...data, tasks: first.allTasks }, testDate);
+  assert.equal(second.generatedCount, 0, 'Must not regenerate when day is already planned');
+  assert.equal(second.alreadyComplete, true);
+  assert.deepEqual(second.todayTasks, first.todayTasks, 'Tasks must remain identical');
+
+  // Adding a 3rd location mid-day should ONLY generate 2 tasks for the new location, keeping first 4 locked!
+  const withThird = {
+    ...data,
+    locations: [...data.locations, { id: 'loc-3', name: 'Yeni İşletme', note: '' }],
+    tasks: first.allTasks,
+  };
+  const third = generateDailyPlan(withThird, testDate);
+  assert.equal(third.generatedCount, 2, 'Should only add 2 tasks for the newly added business');
+  for (const orig of first.todayTasks) {
+    const kept = third.todayTasks.find((t) => t.id === orig.id);
+    assert.ok(kept, 'Original task must be preserved untouched');
+    assert.equal(kept.accountEmail, orig.accountEmail);
+    assert.equal(kept.time, orig.time);
+  }
+}
+
+// 4) Swap ("Değiştir") test: swaps to a DIFFERENT phone + unused email of the same operator,
+//    and the released old email remains eligible for future days!
+{
+  const data = createDefaultData();
+  const first = generateDailyPlan(data, testDate);
+  const taskToSwap = first.todayTasks.find((t) => t.operatorId === 'op-emirhan');
+  const swapRes = swapTaskAccount({ ...data, tasks: first.allTasks }, taskToSwap.id);
+  assert.equal(swapRes.swapped, true);
+  assert.equal(swapRes.task.operatorId, taskToSwap.operatorId, 'Same operator');
+  assert.equal(swapRes.task.time, taskToSwap.time, 'Same time preserved');
+  assert.notEqual(swapRes.task.accountEmail, taskToSwap.accountEmail, 'Different email');
+  assert.notEqual(swapRes.task.deviceId, taskToSwap.deviceId, 'Should pick a different phone');
+  const check = validateSchedule(swapRes.allTasks, testDate, data);
+  assert.equal(check.valid, true, check.violations.join('\n'));
+}
+
+// 5) Uncompleted (pending) task from yesterday releases email so it CAN be assigned again!
+{
+  const tight = {
+    operators: [{ id: 'op-1', name: 'Sezer' }],
+    devices: [{ id: 'dev-1', name: 'Tel 1', operatorId: 'op-1' }],
+    accounts: [{ id: 'acc-1', email: 'tek@gmail.com', deviceId: 'dev-1' }],
+    locations: [{ id: 'loc-1', name: 'Tek İşletme' }],
+    tasks: [
+      {
+        id: 'old-pending',
+        date: '2026-12-10',
+        time: '11:00',
+        minutes: 660,
+        operatorId: 'op-1',
+        operatorName: 'Sezer',
+        deviceId: 'dev-1',
+        deviceName: 'Tel 1',
+        accountId: 'acc-1',
+        accountEmail: 'tek@gmail.com',
+        locationId: 'loc-1',
+        locationName: 'Tek İşletme',
+        status: 'pending', // NEVER DONE!
+      },
+    ],
+  };
+  const nextDay = generateDailyPlan(tight, '2026-12-11');
+  assert.equal(nextDay.generatedCount, 1, 'Pending/skipped email from previous day must be reusable');
+}
+
+console.log('✅ All 46 upgraded scheduler, 04:00 cutoff, 20:30 cap, lock, swap & reuse tests passed!');

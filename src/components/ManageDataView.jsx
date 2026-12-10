@@ -17,17 +17,14 @@ export default function ManageDataView({ data, onUpdateData }) {
   const [section, setSection] = useState('devices'); // devices | locations
   const [ownerFilter, setOwnerFilter] = useState('all');
 
-  // New device form
   const [newDeviceName, setNewDeviceName] = useState('');
   const [newDeviceOwnerId, setNewDeviceOwnerId] = useState(
     data.operators?.[0]?.id || 'op-sezer'
   );
 
-  // Per-device inline email input values
   const [emailInputs, setEmailInputs] = useState({});
   const [collapsedDevices, setCollapsedDevices] = useState({});
 
-  // New location form
   const [newLocName, setNewLocName] = useState('');
   const [newLocNote, setNewLocNote] = useState('');
 
@@ -39,7 +36,6 @@ export default function ManageDataView({ data, onUpdateData }) {
 
   const operatorMap = new Map(operators.map((o) => [o.id, o.name]));
 
-  // Count how many done reviews each email has
   const emailDoneCountMap = new Map();
   for (const t of tasks) {
     if (t.status === 'done') {
@@ -132,7 +128,7 @@ export default function ManageDataView({ data, onUpdateData }) {
     };
     onUpdateData(
       { ...data, locations: [...locations, nextLoc] },
-      `${name} eklendi. Sonraki planda otomatik görev atanacak.`
+      `${name} eklendi. Bugün sekmesinden planına ekleyebilirsiniz.`
     );
     setNewLocName('');
     setNewLocNote('');
@@ -158,20 +154,20 @@ export default function ManageDataView({ data, onUpdateData }) {
         <button
           type="button"
           onClick={() => setSection('devices')}
-          className={`h-9 rounded-lg text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+          className={`h-10 rounded-lg text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
             section === 'devices'
               ? 'bg-white dark:bg-[#1d2129] text-neutral-900 dark:text-white shadow-2xs'
               : 'text-neutral-600 dark:text-neutral-400'
           }`}
         >
           <Smartphone className="w-3.5 h-3.5" />
-          Cihaz &amp; Mailler ({devices.length} / {accounts.length})
+          Cihaz &amp; Mailler ({devices.length}/{accounts.length})
         </button>
 
         <button
           type="button"
           onClick={() => setSection('locations')}
-          className={`h-9 rounded-lg text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+          className={`h-10 rounded-lg text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
             section === 'locations'
               ? 'bg-white dark:bg-[#1d2129] text-neutral-900 dark:text-white shadow-2xs'
               : 'text-neutral-600 dark:text-neutral-400'
@@ -188,24 +184,24 @@ export default function ManageDataView({ data, onUpdateData }) {
           {/* Add New Device Card */}
           <form
             onSubmit={handleAddDevice}
-            className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#15181e] p-3.5 space-y-2.5"
+            className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#15181e] p-4 space-y-3"
           >
             <div className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">
               Yeni Cihaz Ekle
             </div>
-            <div className="flex flex-col sm:flex-row gap-2">
+            <div className="flex flex-col sm:flex-row gap-2.5">
               <input
                 type="text"
                 value={newDeviceName}
                 onChange={(e) => setNewDeviceName(e.target.value)}
                 placeholder="Telefon adı (örn: iPhone 15, Xiaomi...)"
-                className="flex-1 h-10 px-3 rounded-lg text-sm bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white focus:outline-none focus:border-neutral-400"
+                className="w-full sm:flex-1 h-11 px-3.5 rounded-lg text-sm bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white focus:outline-none focus:border-neutral-400 dark:focus:border-neutral-600"
               />
-              <div className="flex gap-2">
+              <div className="flex gap-2.5">
                 <select
                   value={newDeviceOwnerId}
                   onChange={(e) => setNewDeviceOwnerId(e.target.value)}
-                  className="flex-1 sm:w-32 h-10 px-3 rounded-lg text-sm bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white focus:outline-none"
+                  className="flex-1 sm:w-36 h-11 px-3 rounded-lg text-sm bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white focus:outline-none"
                 >
                   {operators.map((op) => (
                     <option key={op.id} value={op.id}>
@@ -215,7 +211,7 @@ export default function ManageDataView({ data, onUpdateData }) {
                 </select>
                 <button
                   type="submit"
-                  className="h-10 px-4 rounded-lg text-sm font-semibold bg-neutral-900 text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200 inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  className="h-11 px-5 rounded-lg text-sm font-semibold bg-neutral-900 text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200 inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   Ekle
@@ -229,7 +225,7 @@ export default function ManageDataView({ data, onUpdateData }) {
             <button
               type="button"
               onClick={() => setOwnerFilter('all')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
+              className={`h-9 px-3.5 rounded-lg text-xs font-medium border cursor-pointer ${
                 ownerFilter === 'all'
                   ? 'bg-neutral-900 text-white border-neutral-900 dark:bg-white dark:text-neutral-900 dark:border-white'
                   : 'bg-white dark:bg-[#15181e] text-neutral-600 dark:text-neutral-400 border-neutral-200 dark:border-neutral-800'
@@ -245,7 +241,7 @@ export default function ManageDataView({ data, onUpdateData }) {
                   key={op.id}
                   type="button"
                   onClick={() => setOwnerFilter(op.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
+                  className={`h-9 px-3.5 rounded-lg text-xs font-medium border cursor-pointer ${
                     active
                       ? 'bg-neutral-900 text-white border-neutral-900 dark:bg-white dark:text-neutral-900 dark:border-white'
                       : 'bg-white dark:bg-[#15181e] text-neutral-600 dark:text-neutral-400 border-neutral-200 dark:border-neutral-800'
@@ -322,7 +318,7 @@ export default function ManageDataView({ data, onUpdateData }) {
 
                   {/* Device Emails + Inline Add */}
                   {!isCollapsed && (
-                    <div className="p-3.5 space-y-2.5">
+                    <div className="p-4 space-y-3">
                       {devAccounts.length === 0 ? (
                         <p className="text-xs text-neutral-400 py-1">
                           Bu cihazda henüz mail yok. Aşağıdan ekleyebilirsiniz.
@@ -335,7 +331,7 @@ export default function ManageDataView({ data, onUpdateData }) {
                             return (
                               <div
                                 key={acc.id}
-                                className="py-2 flex items-center justify-between gap-2 text-xs sm:text-sm"
+                                className="py-2.5 flex items-center justify-between gap-2 text-xs sm:text-sm"
                               >
                                 <div className="flex items-center gap-2 min-w-0">
                                   <Mail className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
@@ -365,7 +361,7 @@ export default function ManageDataView({ data, onUpdateData }) {
                       {/* Add Email to this specific device */}
                       <form
                         onSubmit={(e) => handleAddEmailsToDevice(e, dev.id)}
-                        className="flex gap-2 pt-2 border-t border-neutral-100 dark:border-neutral-800/70"
+                        className="flex gap-2 pt-2.5 border-t border-neutral-100 dark:border-neutral-800/70"
                       >
                         <input
                           type="text"
@@ -377,11 +373,11 @@ export default function ManageDataView({ data, onUpdateData }) {
                             }))
                           }
                           placeholder="Bu cihaza mail ekle (virgülle çoklu da olur)..."
-                          className="flex-1 h-9 px-3 rounded-lg text-xs sm:text-sm bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white focus:outline-none focus:border-neutral-400"
+                          className="flex-1 min-w-0 h-10 px-3 rounded-lg text-xs sm:text-sm bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white focus:outline-none focus:border-neutral-400"
                         />
                         <button
                           type="submit"
-                          className="h-9 px-3 rounded-lg text-xs font-semibold bg-neutral-900 text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                          className="h-10 px-3.5 rounded-lg text-xs font-semibold bg-neutral-900 text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 inline-flex items-center gap-1 shrink-0 cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" />
                           Ekle
@@ -401,29 +397,29 @@ export default function ManageDataView({ data, onUpdateData }) {
         <div className="space-y-4">
           <form
             onSubmit={handleAddLocation}
-            className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#15181e] p-3.5 space-y-2.5"
+            className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#15181e] p-4 space-y-3"
           >
             <div className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">
               Yeni İşletme (Lokasyon) Ekle
             </div>
-            <div className="flex flex-col sm:flex-row gap-2">
+            <div className="flex flex-col sm:flex-row gap-2.5">
               <input
                 type="text"
                 value={newLocName}
                 onChange={(e) => setNewLocName(e.target.value)}
                 placeholder="İşletme adı (örn: Tuzla Çekici)"
-                className="flex-1 h-10 px-3 rounded-lg text-sm bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white focus:outline-none focus:border-neutral-400"
+                className="w-full sm:flex-1 h-11 px-3.5 rounded-lg text-sm bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white focus:outline-none focus:border-neutral-400 dark:focus:border-neutral-600"
               />
               <input
                 type="text"
                 value={newLocNote}
                 onChange={(e) => setNewLocNote(e.target.value)}
                 placeholder="Not (opsiyonel)"
-                className="sm:w-44 h-10 px-3 rounded-lg text-sm bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white focus:outline-none focus:border-neutral-400"
+                className="w-full sm:w-48 h-11 px-3.5 rounded-lg text-sm bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white focus:outline-none focus:border-neutral-400 dark:focus:border-neutral-600"
               />
               <button
                 type="submit"
-                className="h-10 px-4 rounded-lg text-sm font-semibold bg-neutral-900 text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+                className="w-full sm:w-auto h-11 px-5 rounded-lg text-sm font-semibold bg-neutral-900 text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 Ekle

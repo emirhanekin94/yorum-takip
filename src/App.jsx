@@ -7,6 +7,7 @@ import ChecklistView from './components/ChecklistView.jsx';
 import { fetchAppData, saveAppData } from './services/api.js';
 import {
   generateDailyPlan,
+  swapTaskAccount,
   getTodayDateString,
   parseTimeToMinutes,
 } from './utils/scheduler.js';
@@ -14,10 +15,18 @@ import {
 export default function App() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [syncState, setSyncState] = useState('synced'); // synced | saving | error
-  const [activeTab, setActiveTab] = useState('daily'); // daily | locations | data | guide
-  const [selectedDate, setSelectedDate] = useState(getTodayDateString());
-  const [selectedOperatorId, setSelectedOperatorId] = useState('all');
+  const [syncState, setSyncState] = useState('synced');
+
+  const [activeTab, setActiveTab] = useState(
+    () => sessionStorage.getItem('saha-tab') || 'daily'
+  );
+  const [selectedDate, setSelectedDate] = useState(
+    () => sessionStorage.getItem('saha-date') || getTodayDateString()
+  );
+  const [selectedOperatorId, setSelectedOperatorId] = useState(
+    () => sessionStorage.getItem('saha-op') || 'all'
+  );
+
   const [isEditingChecklist, setIsEditingChecklist] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [toast, setToast] = useState(null);
@@ -32,6 +41,18 @@ export default function App() {
 
   const isSavingRef = useRef(false);
   const toastTimerRef = useRef(null);
+
+  useEffect(() => {
+    sessionStorage.setItem('saha-tab', activeTab);
+  }, [activeTab]);
+
+  useEffect(() => {
+    sessionStorage.setItem('saha-date', selectedDate);
+  }, [selectedDate]);
+
+  useEffect(() => {
+    sessionStorage.setItem('saha-op', selectedOperatorId);
+  }, [selectedOperatorId]);
 
   const showToast = useCallback((message, tone = 'info') => {
     setToast({ message, tone });
@@ -122,7 +143,11 @@ export default function App() {
     setIsGenerating(true);
     try {
       const result = generateDailyPlan(data, selectedDate);
-      if (result.generatedCount === 0 && result.preservedDoneCount === 0) {
+      if (result.alreadyComplete) {
+        showToast('Bu günün planı zaten oluşturulmuş ve sabitlenmiştir.', 'info');
+        return;
+      }
+      if (result.generatedCount === 0) {
         showToast(
           'Uygun yeni görev üretilemedi. İşletme veya kullanılmamış mail kontrol edin.',
           'warning'
@@ -133,8 +158,8 @@ export default function App() {
       const photoInfo =
         result.photoCount > 0 ? ` (${result.photoCount} fotoğraflı)` : '';
       const msg =
-        result.preservedDoneCount > 0
-          ? `${result.generatedCount} görev oluşturuldu${photoInfo}, ${result.preservedDoneCount} tamamlanan korundu.`
+        result.existingCount > 0
+          ? `${result.generatedCount} eksik görev eklendi${photoInfo}.`
           : `${result.generatedCount} görev oluşturuldu${photoInfo}.`;
 
       await persistData({ ...data, tasks: result.allTasks }, msg);
@@ -146,9 +171,11 @@ export default function App() {
   const handleSetTaskStatus = useCallback(
     async (taskId, nextStatus) => {
       if (!data) return;
+      const current = (data.tasks || []).find((t) => t.id === taskId);
+      if (!current || current.status === nextStatus) return;
+
       const nextTasks = (data.tasks || []).map((t) => {
         if (t.id !== taskId) return t;
-        if (t.status === nextStatus) return t;
         return {
           ...t,
           status: nextStatus,
@@ -158,6 +185,22 @@ export default function App() {
       await persistData({ ...data, tasks: nextTasks });
     },
     [data, persistData]
+  );
+
+  const handleSwapTask = useCallback(
+    async (taskId) => {
+      if (!data) return;
+      const result = swapTaskAccount(data, taskId);
+      if (!result.swapped) {
+        showToast(result.reason || 'Değiştirilecek uygun cihaz/mail bulunamadı.', 'warning');
+        return;
+      }
+      await persistData(
+        { ...data, tasks: result.allTasks },
+        `Değiştirildi: ${result.task.deviceName} (${result.task.accountEmail})`
+      );
+    },
+    [data, persistData, showToast]
   );
 
   const handleSaveChecklist = useCallback(
@@ -207,7 +250,7 @@ export default function App() {
 
       {/* Minimal Toast */}
       {toast && (
-        <div className="fixed top-16 inset-x-4 sm:inset-x-auto sm:right-4 z-50 sm:max-w-sm">
+        <div className="fixed top-16 inset-x-4 sm:inset-x-auto sm:right-4 z-50 sm:max-w-sm pointer-events-none">
           <div
             className={`px-3.5 py-2.5 rounded-lg text-xs sm:text-sm font-medium shadow-md border ${
               toast.tone === 'error'
@@ -242,6 +285,7 @@ export default function App() {
               <DailyPlanView
                 operators={data.operators || []}
                 devices={data.devices || []}
+                locations={data.locations || []}
                 selectedDate={selectedDate}
                 onChangeDate={setSelectedDate}
                 selectedOperatorId={selectedOperatorId}
@@ -250,6 +294,7 @@ export default function App() {
                 filteredTasks={filteredTasks}
                 onGeneratePlan={handleGeneratePlan}
                 onSetTaskStatus={handleSetTaskStatus}
+                onSwapTask={handleSwapTask}
                 isGenerating={isGenerating}
               />
             )}

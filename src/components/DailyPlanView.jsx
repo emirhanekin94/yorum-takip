@@ -4,14 +4,17 @@ import {
   Camera,
   Copy,
   RefreshCw,
+  ArrowLeftRight,
   Smartphone,
   Mail,
   Calendar,
+  Lock,
 } from 'lucide-react';
 
 export default function DailyPlanView({
   operators,
   devices,
+  locations,
   selectedDate,
   onChangeDate,
   selectedOperatorId,
@@ -20,6 +23,7 @@ export default function DailyPlanView({
   filteredTasks,
   onGeneratePlan,
   onSetTaskStatus,
+  onSwapTask,
   isGenerating,
 }) {
   const [copiedId, setCopiedId] = useState(null);
@@ -27,6 +31,13 @@ export default function DailyPlanView({
   const totalCount = filteredTasks.length;
   const doneCount = filteredTasks.filter((t) => t.status === 'done').length;
   const percent = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
+
+  // Check if every active location already has 2 tasks for selectedDate
+  const missingSlots = locations.reduce((acc, loc) => {
+    const cnt = todayTasks.filter((t) => t.locationId === loc.id).length;
+    return acc + Math.max(0, 2 - cnt);
+  }, 0);
+  const isPlanLocked = todayTasks.length > 0 && missingSlots === 0;
 
   const getOpStats = (opId) => {
     const list =
@@ -46,32 +57,45 @@ export default function DailyPlanView({
       setCopiedId(taskId);
       setTimeout(() => setCopiedId((prev) => (prev === taskId ? null : prev)), 1500);
     } catch {
-      // ignore clipboard errors on unsupported contexts
+      // ignore clipboard errors
     }
   };
 
   return (
     <div className="space-y-4">
-      {/* Top Action Row: Date + Planı Oluştur */}
+      {/* Top Action Row: Date + Planı Oluştur / Plan Hazır */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="relative flex items-center">
+        <div className="relative flex items-center w-full sm:w-auto">
           <Calendar className="w-4 h-4 text-neutral-400 absolute left-3 pointer-events-none" />
           <input
             type="date"
             value={selectedDate}
             onChange={(e) => onChangeDate(e.target.value)}
-            className="w-full sm:w-auto pl-9 pr-3 h-10 rounded-lg text-sm font-medium bg-white dark:bg-[#15181e] border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-neutral-100 focus:outline-none focus:border-neutral-400 dark:focus:border-neutral-600"
+            className="w-full sm:w-auto pl-9 pr-3 h-11 rounded-lg text-sm font-medium bg-white dark:bg-[#15181e] border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-neutral-100 focus:outline-none focus:border-neutral-400 dark:focus:border-neutral-600"
           />
         </div>
 
         <button
           type="button"
           onClick={onGeneratePlan}
-          disabled={isGenerating}
-          className="h-10 px-4 rounded-lg text-sm font-semibold bg-neutral-900 text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200 disabled:opacity-60 inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          disabled={isGenerating || isPlanLocked}
+          className={`h-11 px-4 rounded-lg text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors ${
+            isPlanLocked
+              ? 'bg-neutral-200 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400 cursor-default'
+              : 'bg-neutral-900 text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200 disabled:opacity-60 cursor-pointer'
+          }`}
         >
-          <RefreshCw className={`w-4 h-4 ${isGenerating ? 'animate-spin' : ''}`} />
-          Planı Oluştur
+          {isPlanLocked ? (
+            <>
+              <Lock className="w-4 h-4" />
+              Bugünün Planı Sabitlendi
+            </>
+          ) : (
+            <>
+              <RefreshCw className={`w-4 h-4 ${isGenerating ? 'animate-spin' : ''}`} />
+              {todayTasks.length > 0 ? 'Eksik İşletmeleri Planla' : 'Planı Oluştur'}
+            </>
+          )}
         </button>
       </div>
 
@@ -80,7 +104,7 @@ export default function DailyPlanView({
         <button
           type="button"
           onClick={() => onSelectOperator('all')}
-          className={`h-9 rounded-lg text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
+          className={`h-10 rounded-lg text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
             selectedOperatorId === 'all'
               ? 'bg-white dark:bg-[#1d2129] text-neutral-900 dark:text-white shadow-2xs'
               : 'text-neutral-600 dark:text-neutral-400'
@@ -100,7 +124,7 @@ export default function DailyPlanView({
               key={op.id}
               type="button"
               onClick={() => onSelectOperator(op.id)}
-              className={`h-9 rounded-lg text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
+              className={`h-10 rounded-lg text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
                 active
                   ? 'bg-white dark:bg-[#1d2129] text-neutral-900 dark:text-white shadow-2xs'
                   : 'text-neutral-600 dark:text-neutral-400'
@@ -132,7 +156,6 @@ export default function DailyPlanView({
           />
         </div>
 
-        {/* Compact Devices Line when a person is selected */}
         {selectedOperatorId !== 'all' && visibleDevices.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 mt-2.5 pt-2.5 border-t border-neutral-100 dark:border-neutral-800/80">
             <span className="text-[11px] text-neutral-400 mr-0.5">Cihazlar:</span>
@@ -155,7 +178,7 @@ export default function DailyPlanView({
             {selectedDate} için görev bulunmuyor
           </p>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-            Yukarıdaki &quot;Planı Oluştur&quot; butonuna basarak bugünün görevlerini oluşturabilirsiniz.
+            Yukarıdaki &quot;Planı Oluştur&quot; butonuna basarak bu günün görevlerini oluşturabilirsiniz.
           </p>
         </div>
       ) : (
@@ -173,7 +196,7 @@ export default function DailyPlanView({
                     : 'bg-white border-neutral-200 dark:bg-[#15181e] dark:border-neutral-800'
                 }`}
               >
-                {/* Top Row: Time + Operator + Photo Badge */}
+                {/* Top Row: Time + Operator + Photo Badge + Desktop Actions */}
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-mono-num text-sm font-bold text-neutral-900 dark:text-white">
@@ -191,8 +214,32 @@ export default function DailyPlanView({
                     )}
                   </div>
 
-                  {/* Desktop inline status buttons */}
+                  {/* Mobile quick Swap button (only if pending) */}
+                  {!isDone && (
+                    <button
+                      type="button"
+                      onClick={() => onSwapTask(task.id)}
+                      title="Başka telefon / mail ile değiştir"
+                      className="sm:hidden h-8 px-2.5 rounded-lg text-[11px] font-semibold border border-neutral-200 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                      Değiştir
+                    </button>
+                  )}
+
+                  {/* Desktop inline status + swap buttons */}
                   <div className="hidden sm:flex items-center gap-1.5">
+                    {!isDone && (
+                      <button
+                        type="button"
+                        onClick={() => onSwapTask(task.id)}
+                        title="Cihaz müsait değilse başka telefon ve mail getir"
+                        className="h-8 px-2.5 rounded-lg text-xs font-medium border border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <ArrowLeftRight className="w-3.5 h-3.5" />
+                        Değiştir
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onSetTaskStatus(task.id, 'done')}

@@ -229,8 +229,8 @@ export default function LocationHistoryView({
             className="h-10 px-3 rounded-lg text-xs sm:text-sm bg-white dark:bg-[#15181e] border border-neutral-200 dark:border-neutral-800 text-neutral-800 dark:text-neutral-200 focus:outline-none"
           >
             <option value="done">Yapılanlar</option>
+            <option value="pending">Planlı (Yapılmadı)</option>
             <option value="all">Tümü</option>
-            <option value="pending">Bekleyenler</option>
           </select>
         </div>
       </div>
