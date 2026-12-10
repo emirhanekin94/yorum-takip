@@ -9,6 +9,7 @@ import {
   generateDailyPlan,
   swapTaskAccount,
   getTodayDateString,
+  canGeneratePlanForDate,
   parseTimeToMinutes,
 } from './utils/scheduler.js';
 
@@ -181,6 +182,11 @@ export default function App() {
 
   const handleGeneratePlan = useCallback(async () => {
     if (!data) return;
+    const gate = canGeneratePlanForDate(selectedDate);
+    if (!gate.allowed) {
+      showToast(gate.reason, 'warning');
+      return;
+    }
     setIsGenerating(true);
     try {
       // Pull freshest state first so if the other person just created today's plan, we don't duplicate

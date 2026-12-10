@@ -10,7 +10,9 @@ import {
   Calendar,
   Lock,
   ExternalLink,
+  Clock,
 } from 'lucide-react';
+import { canGeneratePlanForDate } from '../utils/scheduler.js';
 
 export default function DailyPlanView({
   operators,
@@ -39,6 +41,8 @@ export default function DailyPlanView({
     return acc + Math.max(0, 2 - cnt);
   }, 0);
   const isPlanLocked = todayTasks.length > 0 && missingSlots === 0;
+  const dateLock = canGeneratePlanForDate(selectedDate);
+  const isBeforeCutoffLocked = !dateLock.allowed;
 
   const getOpStats = (opId) => {
     const list =
@@ -92,14 +96,20 @@ export default function DailyPlanView({
         <button
           type="button"
           onClick={onGeneratePlan}
-          disabled={isGenerating || isPlanLocked}
+          disabled={isGenerating || isPlanLocked || isBeforeCutoffLocked}
+          title={isBeforeCutoffLocked ? dateLock.reason : undefined}
           className={`h-11 px-4 rounded-lg text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors ${
-            isPlanLocked
+            isPlanLocked || isBeforeCutoffLocked
               ? 'bg-neutral-200 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400 cursor-default'
               : 'bg-neutral-900 text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200 disabled:opacity-60 cursor-pointer'
           }`}
         >
-          {isPlanLocked ? (
+          {isBeforeCutoffLocked ? (
+            <>
+              <Clock className="w-4 h-4" />
+              {dateLock.shortLabel}
+            </>
+          ) : isPlanLocked ? (
             <>
               <Lock className="w-4 h-4" />
               Bugünün Planı Sabitlendi

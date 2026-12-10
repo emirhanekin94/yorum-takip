@@ -5,6 +5,7 @@ import {
   swapTaskAccount,
   validateSchedule,
   getTodayDateString,
+  canGeneratePlanForDate,
   DAY_END_MIN,
   MORNING_END_MIN,
   EVENING_START_MIN,
@@ -13,7 +14,7 @@ import {
 
 const testDate = '2026-12-11';
 
-// 1) Test 04:00 AM day cutoff
+// 1) Test 04:00 AM day cutoff & next-day plan generation lock
 assert.equal(
   getTodayDateString(new Date('2026-12-11T03:59:00')),
   '2026-12-10',
@@ -23,6 +24,21 @@ assert.equal(
   getTodayDateString(new Date('2026-12-11T04:00:00')),
   '2026-12-11',
   'At 04:00 AM should roll over to new operational day'
+);
+assert.equal(
+  canGeneratePlanForDate('2026-12-11', new Date('2026-12-11T00:10:00')).allowed,
+  false,
+  'Between 00:00 and 03:59, generating plan for the new calendar day must be blocked'
+);
+assert.equal(
+  canGeneratePlanForDate('2026-12-11', new Date('2026-12-11T03:59:00')).allowed,
+  false,
+  'At 03:59, generating plan for the new calendar day must still be blocked'
+);
+assert.equal(
+  canGeneratePlanForDate('2026-12-11', new Date('2026-12-11T04:00:00')).allowed,
+  true,
+  'At 04:00 AM, generating plan for the new calendar day must unlock'
 );
 
 // 2) Run 40 trials with 4 locations: verify N tasks for Sezer, N tasks for Emirhan,

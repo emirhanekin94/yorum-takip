@@ -37,6 +37,31 @@ export function getTodayDateString(referenceDate = new Date()) {
   return `${year}-${month}-${day}`;
 }
 
+/**
+ * Prevents generating a plan for a future operational day before 04:00 AM.
+ * Between 00:00 and 03:59, the new calendar day is still locked until 04:00.
+ */
+export function canGeneratePlanForDate(targetDate, referenceDate = new Date()) {
+  const operationalToday = getTodayDateString(referenceDate);
+  if (targetDate > operationalToday) {
+    const d = new Date(referenceDate);
+    const calToday = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    if (targetDate === calToday && d.getHours() < DAY_CUTOFF_HOUR) {
+      return {
+        allowed: false,
+        shortLabel: '04:00 Sonrası Açılır',
+        reason: 'Yeni günün planı gece 04:00 sonrası oluşturulabilir.',
+      };
+    }
+    return {
+      allowed: false,
+      shortLabel: '04:00 Sonrası Açılır',
+      reason: 'Sonraki günün planı günü gelince (gece 04:00 sonrası) oluşturulabilir.',
+    };
+  }
+  return { allowed: true };
+}
+
 function generateId(prefix) {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
