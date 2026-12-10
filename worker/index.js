@@ -22,11 +22,13 @@ async function handleApiData(request, env) {
     return new Response(null, { status: 204, headers: JSON_HEADERS });
   }
 
-  if (!env.TASKS_KV) {
+  const kv = env.TASKS_KV || env.KV;
+
+  if (!kv) {
     return jsonResponse(
       {
         error:
-          'Cloudflare KV (TASKS_KV) bağlı değil. Settings > Bindings kısmından TASKS_KV ekleyin.',
+          'Cloudflare KV bağlı değil. Settings > Bindings kısmından KV (veya TASKS_KV) ekleyin.',
       },
       500
     );
@@ -34,10 +36,10 @@ async function handleApiData(request, env) {
 
   if (request.method === 'GET') {
     try {
-      let data = await env.TASKS_KV.get(KV_KEY, 'json');
+      let data = await kv.get(KV_KEY, 'json');
       if (!data) {
         data = createDefaultData();
-        await env.TASKS_KV.put(KV_KEY, JSON.stringify(data));
+        await kv.put(KV_KEY, JSON.stringify(data));
       }
       return jsonResponse(data, 200);
     } catch (err) {
@@ -67,7 +69,7 @@ async function handleApiData(request, env) {
         updatedAt: new Date().toISOString(),
       };
 
-      await env.TASKS_KV.put(KV_KEY, JSON.stringify(dataToSave));
+      await kv.put(KV_KEY, JSON.stringify(dataToSave));
       return jsonResponse(dataToSave, 200);
     } catch (err) {
       return jsonResponse(
