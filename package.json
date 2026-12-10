@@ -1,0 +1,30 @@
+{
+  "name": "saha-planlayici",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Saha Ekibi Görev & Cihaz Dağıtım Planlayıcısı (Field Task & Device Allocation Dashboard)",
+  "scripts": {
+    "dev": "concurrently -k -n API,WEB -c cyan,green \"npm run server\" \"npm run client\"",
+    "server": "node server/index.js",
+    "client": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "start": "node server/index.js",
+    "test:scheduler": "node tests/scheduler.test.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "lucide-react": "^0.469.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "tailwindcss": "^4.0.0",
+    "vite": "^6.0.7"
+  }
+}
