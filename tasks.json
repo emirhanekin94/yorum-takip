@@ -180,8 +180,11 @@
     },
     {
       "id": "acc-e1-9",
-      "email": "gebzecekicitr@gmaiil.com",
-      "deviceId": "dev-e1"
+      "email": "gebzecekicitr@gmail.com",
+      "deviceId": "dev-e1",
+      "excludedLocationIds": [
+        "loc-gebze"
+      ]
     },
     {
       "id": "acc-e2-1",
@@ -455,5 +458,5 @@
       "text": "İşlem öncesi doğru telefon ve doğru e-posta hesabının açık olduğunu doğrulayın."
     }
   ],
-  "updatedAt": "2026-12-10T20:53:46.359Z"
+  "updatedAt": "2026-12-10T20:56:41.782Z"
 }

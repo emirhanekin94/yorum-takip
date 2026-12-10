@@ -59,7 +59,12 @@ export function createDefaultData() {
     { id: 'acc-e1-6', email: 'tasaferhat551@gmail.com', deviceId: 'dev-e1' },
     { id: 'acc-e1-7', email: 'marmaracekicim@gmail.com', deviceId: 'dev-e1' },
     { id: 'acc-e1-8', email: 'orgurvural55@gmail.com', deviceId: 'dev-e1' },
-    { id: 'acc-e1-9', email: 'gebzecekicitr@gmaiil.com', deviceId: 'dev-e1' },
+    {
+      id: 'acc-e1-9',
+      email: 'gebzecekicitr@gmail.com',
+      deviceId: 'dev-e1',
+      excludedLocationIds: ['loc-gebze'],
+    },
 
     // 2 - Vivo (Emirhan)
     { id: 'acc-e2-1', email: 'emirhanekin94@gmail.com', deviceId: 'dev-e2' },

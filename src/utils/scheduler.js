@@ -45,6 +45,25 @@ function normalizeEmail(email) {
   return String(email || '').trim().toLowerCase();
 }
 
+/**
+ * Checks if an account is explicitly excluded from reviewing a specific location.
+ */
+function isAccountExcludedFromLocation(acc, locationId, locationName = '') {
+  if (!acc) return false;
+  if (Array.isArray(acc.excludedLocationIds) && acc.excludedLocationIds.includes(locationId)) {
+    return true;
+  }
+  const email = normalizeEmail(acc.email);
+  const locName = String(locationName || '').toLowerCase();
+  if (
+    (email === 'gebzecekicitr@gmail.com' || email === 'gebzecekicitr@gmaiil.com') &&
+    (locationId === 'loc-gebze' || locName.includes('gebze faruk abi'))
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function shuffle(arr) {
   const copy = [...arr];
   for (let i = copy.length - 1; i > 0; i--) {
@@ -246,6 +265,7 @@ export function generateDailyPlan(data, targetDate = getTodayDateString()) {
     for (const acc of validAccounts) {
       const emailNorm = normalizeEmail(acc.email);
       if (usedAccountsToday.has(acc.id) || usedEmailsToday.has(emailNorm)) continue;
+      if (isAccountExcludedFromLocation(acc, loc.id, loc.name)) continue;
       if (
         blockedAccountOnLoc.has(`${acc.id}::${loc.id}`) ||
         blockedEmailOnLoc.has(`${emailNorm}::${loc.id}`)
@@ -445,6 +465,7 @@ export function swapTaskAccount(data, taskId) {
 
     const emailNorm = normalizeEmail(acc.email);
     if (emailNorm === currentEmailNorm) continue; // must be a different account
+    if (isAccountExcludedFromLocation(acc, target.locationId, target.locationName)) continue;
     if (doneEmailsOnLoc.has(emailNorm)) continue; // never reviewed this business before
     if (otherEmailsToday.has(emailNorm)) continue; // not used in another task today
 
@@ -505,6 +526,9 @@ export function validateSchedule(allTasks, targetDate, data = null) {
     const devMap = new Map((data.devices || []).map((d) => [d.id, d]));
     for (const t of todayTasks) {
       const acc = accMap.get(t.accountId);
+      if (acc && isAccountExcludedFromLocation(acc, t.locationId, t.locationName)) {
+        violations.push(`Yasaklı mail-işletme ihlali: ${t.accountEmail} -> ${t.locationName}`);
+      }
       if (acc && acc.deviceId !== t.deviceId) {
         violations.push(`Cihaz eşleşme ihlali: ${t.accountEmail} yanlış telefona atanmış.`);
       }

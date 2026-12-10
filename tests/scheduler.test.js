@@ -133,4 +133,36 @@ for (let i = 0; i < 40; i++) {
   assert.equal(nextDay.generatedCount, 1, 'Pending/skipped email from previous day must be reusable');
 }
 
-console.log('✅ All 46 upgraded scheduler, 04:00 cutoff, 20:30 cap, lock, swap & reuse tests passed!');
+// 6) gebzecekicitr@gmail.com must NEVER be assigned to Gebze faruk abi çekici (even when it is the ONLY account!)
+{
+  const excludedOnly = {
+    operators: [{ id: 'op-emirhan', name: 'Emirhan' }],
+    devices: [{ id: 'dev-e1', name: 'iPhone', operatorId: 'op-emirhan' }],
+    accounts: [
+      {
+        id: 'acc-e1-9',
+        email: 'gebzecekicitr@gmail.com',
+        deviceId: 'dev-e1',
+        excludedLocationIds: ['loc-gebze'],
+      },
+    ],
+    locations: [
+      { id: 'loc-gebze', name: 'Gebze faruk abi çekici', note: '' },
+      { id: 'loc-bagcilar', name: 'Bağcılar çekici', note: '' },
+    ],
+    tasks: [],
+  };
+  const res = generateDailyPlan(excludedOnly, testDate);
+  assert.equal(
+    res.todayTasks.some((t) => t.locationId === 'loc-gebze'),
+    false,
+    'gebzecekicitr@gmail.com must NEVER be assigned to Gebze faruk abi çekici'
+  );
+  assert.equal(
+    res.todayTasks.some((t) => t.locationId === 'loc-bagcilar'),
+    true,
+    'gebzecekicitr@gmail.com can still review other locations like Bağcılar çekici'
+  );
+}
+
+console.log('✅ All 47 upgraded scheduler, exclusion, 04:00 cutoff, 20:30 cap, lock, swap & reuse tests passed!');
